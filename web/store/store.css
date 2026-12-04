@@ -106,10 +106,12 @@ code{background:rgba(255,255,255,.08);padding:2px 7px;border-radius:6px;font-siz
 .hero-split{display:grid;grid-template-columns:1.15fr .85fr;gap:40px;align-items:center;padding:56px 0 40px}
 @media(max-width:860px){.hero-split{grid-template-columns:1fr;text-align:center}.story-actions.left{justify-content:center}}
 .hero-logo-stage{display:flex;justify-content:center}
-.hero-logo-frame{
-  padding:28px;border-radius:36px;background:rgba(17,23,38,.72);
-  border:1px solid rgba(167,139,250,.28);box-shadow:0 28px 80px rgba(124,58,237,.16);
-}
+.orb{width:100%;max-width:390px;margin:0 auto;position:relative;display:grid;place-items:center}
+.orb svg{width:100%;filter:drop-shadow(0 0 36px rgba(167,139,250,.18))}
+.bars{position:absolute;display:flex;align-items:center;gap:18px}
+.bars i{width:18px;border-radius:9px;background:#e9d5ff;animation:wave 1.6s ease-in-out infinite}
+@keyframes wave{0%,100%{transform:scaleY(.55)}50%{transform:scaleY(1)}}
+@media(prefers-reduced-motion:reduce){.bars i{animation:none}}
 .story-block{max-width:680px;margin:64px auto 40px}
 .story-lead{font-size:20px;color:#94a3b8;line-height:1.65;margin:0 0 18px}
 .story-lead strong{color:#fff}

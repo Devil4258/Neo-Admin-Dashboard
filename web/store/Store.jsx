@@ -1048,8 +1048,15 @@ export default function Store() {
                 </p>
               </div>
               <div className="hero-logo-stage">
-                <div className="hero-logo-frame">
-                  <NeoBrandLogo size={180} />
+                <div className="orb" aria-hidden="true">
+                  <svg viewBox="0 0 400 400">
+                    <path d="M200 10L365 105V295L200 390L35 295V105Z" fill="#0d1324" stroke="#a78bfa" strokeWidth="4" />
+                  </svg>
+                  <div className="bars">
+                    {[70, 120, 180, 120, 70].map((h, i) => (
+                      <i key={i} style={{ height: h, animationDelay: `${i * 0.15}s` }} />
+                    ))}
+                  </div>
                 </div>
               </div>
             </section>
