@@ -68,7 +68,7 @@ function loadConfig(env = process.env) {
   const neoAppVersion = String(env.NEO_APP_VERSION || "").trim();
   const neoFileSize = String(env.NEO_FILE_SIZE || "").trim();
   const nowpaymentsApiKey = String(env.NOWPAYMENTS_API_KEY || "").trim();
-  const nowpaymentsIpnSecret = String(env.NOWPAYMENTS_IPN_SECRET || "").trim();
+  const nowpaymentsIpnSecret = String(env.NOWPAYMENTS_IPN_SECRET || env.NOWPAYMENTS_IPN_SEC || "").trim();
   const nowpaymentsApiBase = String(env.NOWPAYMENTS_API_BASE || "https://api.nowpayments.io/v1")
     .trim()
     .replace(/\/+$/, "");
