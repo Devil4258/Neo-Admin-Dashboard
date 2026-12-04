@@ -453,6 +453,23 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
   }
 
   // ── Desktop Activation Helpers ────────────────────────────────────────────
+  async function mergePlaceholderCustomer(targetCustomer, cleanEmail) {
+    if (!targetCustomer || !cleanEmail) return targetCustomer;
+    const { data: placeholders } = await db
+      .from("customers")
+      .select("*")
+      .ilike("email", cleanEmail)
+      .neq("id", targetCustomer.id);
+    for (const ph of placeholders || []) {
+      if (!String(ph.external_auth_sub || "").startsWith("email:")) continue;
+      await db.from("subscriptions").update({ customer_id: targetCustomer.id }).eq("customer_id", ph.id);
+      await db.from("payment_orders").update({ customer_id: targetCustomer.id }).eq("customer_id", ph.id);
+      await db.from("devices").update({ customer_id: targetCustomer.id }).eq("customer_id", ph.id);
+      await db.from("customers").delete().eq("id", ph.id);
+    }
+    return targetCustomer;
+  }
+
   async function upsertCustomerFromAuth(authUser) {
     const cleanEmail = String(authUser.email || "").trim().toLowerCase();
     const { data: existing } = await db
@@ -461,6 +478,7 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
       .eq("external_auth_sub", authUser.googleSub)
       .maybeSingle();
     if (existing) {
+      let current = existing;
       if (cleanEmail && existing.email !== cleanEmail) {
         const { data: updated } = await db
           .from("customers")
@@ -468,9 +486,12 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
           .eq("id", existing.id)
           .select("*")
           .single();
-        return updated || existing;
+        current = updated || existing;
       }
-      return existing;
+      if (cleanEmail && authUser.emailVerified) {
+        await mergePlaceholderCustomer(current, cleanEmail).catch(() => {});
+      }
+      return current;
     }
 
     // Link pre-purchase email customer (created by payment gateway before app sign-in)
@@ -478,6 +499,7 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
       const { data: pending } = await db
         .from("customers")
         .select("*")
+        .ilike("email", cleanEmail)
         .eq("external_auth_sub", `email:${cleanEmail}`)
         .maybeSingle();
       if (pending) {

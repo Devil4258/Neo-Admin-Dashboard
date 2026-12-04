@@ -7,8 +7,10 @@ const {
   hashLicenseKey,
   isValidKeySyntax,
   maskEmail,
+  maskIp,
   signLicenseToken,
 } = require("../crypto-license");
+const { getClientIp } = require("../middleware/auth");
 
 const FRIENDLY_ERRORS = {
   plans_unavailable: "Could not load subscription plans right now.",
@@ -81,7 +83,7 @@ function isValidEmail(email) {
  * Desktop Activation & Licensing API consumed by NEO.exe in Step 2, plus NOWPayments checkout.
  * All secrets (SUPABASE_SERVICE_ROLE_KEY, peppers, Ed25519 private key, NOWPayments keys) remain server-only.
  */
-function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters, fetchImpl = globalThis.fetch }) {
+function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters, storeMonitor = null, fetchImpl = globalThis.fetch }) {
   const router = express.Router();
 
   function errorJson(res, status, error, extra = {}) {
@@ -178,9 +180,30 @@ function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters, 
     }
   });
 
+  router.post(
+    "/store/event",
+    limiters.storeEvent || limiters.entitlement || limiters.activate,
+    (req, res) => {
+      try {
+        if (storeMonitor) {
+          storeMonitor.record({
+            type: req.body?.type,
+            path: req.body?.path,
+            label: req.body?.label,
+            email: req.body?.email,
+            ipPrefix: maskIp(getClientIp(req)),
+          });
+        }
+        return res.json({ ok: true });
+      } catch {
+        return res.json({ ok: true });
+      }
+    },
+  );
+
   router.get(
     "/account/entitlement",
-    limiters.activate,
+    limiters.entitlement || limiters.activate,
     authMw.attachVerifiedUser,
     authMw.requireCustomer,
     async (req, res) => {
@@ -270,6 +293,14 @@ function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters, 
           invoice_url: String(data.invoice_url),
         });
 
+        storeMonitor?.record({
+          type: "checkout_start",
+          path: "/checkout",
+          label: `Order ${orderId} ($${amountUsd})`,
+          email,
+          ipPrefix: req.clientIpPrefix || "",
+        });
+
         return res.status(201).json({
           ok: true,
           orderId,
@@ -321,6 +352,13 @@ function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters, 
           rawStatus,
           source: "gateway",
         });
+        storeMonitor?.record({
+          type: "checkout_start",
+          path: "/checkout",
+          label: `Payment confirmed (${orderId}${payCurrency ? ` · ${payCurrency}` : ""})`,
+          email: order.customer_email,
+          ipPrefix: maskIp(getClientIp(req)),
+        });
       } else if (rawStatus) {
         await store.updatePaymentOrder(orderId, {
           status: rawStatus,
@@ -336,7 +374,7 @@ function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters, 
     }
   });
 
-  router.get("/payments/status/:orderId", async (req, res) => {
+  router.get("/payments/status/:orderId", limiters.entitlement || limiters.activate, async (req, res) => {
     try {
       const orderId = String(req.params.orderId || "").trim();
       if (!/^NEO-[A-Za-z0-9_-]{8,48}$/.test(orderId)) {

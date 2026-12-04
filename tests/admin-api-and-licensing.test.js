@@ -559,3 +559,111 @@ test("Public /v1/plans and /store route serve store page separately from admin d
     fs.rmSync(tmpStatic, { recursive: true, force: true });
   }
 });
+
+test("Rate limiters isolate clients behind proxy and allow desktop entitlement polling", async () => {
+  const srv = await startTestServer();
+  try {
+    srv.store._seedToken("tok-a", {
+      id: "u-a",
+      email: "usera@gmail.com",
+      emailVerified: true,
+      googleSub: "gsub-a",
+      aal: "aal1",
+    });
+    srv.store._seedToken("tok-b", {
+      id: "u-b",
+      email: "userb@gmail.com",
+      emailVerified: true,
+      googleSub: "gsub-b",
+      aal: "aal1",
+    });
+
+    // Polling /v1/account/entitlement 40 times in a burst must NEVER trigger 429
+    for (let i = 0; i < 40; i++) {
+      const r = await srv.call("/v1/account/entitlement", { token: "tok-a" });
+      assert.equal(r.status, 200);
+    }
+
+    // Even if user A sends 95 activate calls behind a reverse proxy header, user B is NOT rate-limited
+    const digestA = "a".repeat(64);
+    for (let i = 0; i < 92; i++) {
+      await fetch(`${srv.baseUrl}/v1/devices/activate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer tok-a",
+          "X-Forwarded-For": "198.51.100.10",
+        },
+        body: JSON.stringify({ device_digest: digestA }),
+      });
+    }
+
+    const blockedA = await fetch(`${srv.baseUrl}/v1/devices/activate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer tok-a",
+        "X-Forwarded-For": "198.51.100.10",
+      },
+      body: JSON.stringify({ device_digest: digestA }),
+    });
+    assert.equal(blockedA.status, 429);
+
+    const okB = await fetch(`${srv.baseUrl}/v1/devices/activate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer tok-b",
+        "X-Forwarded-For": "203.0.113.25",
+      },
+      body: JSON.stringify({ device_digest: "b".repeat(64) }),
+    });
+    // Expect 403 no_active_subscription (NOT 429) for user B!
+    assert.equal(okB.status, 403);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("Store monitor tracks storefront traffic, checkout events, and exposes health metrics to admins", async () => {
+  const srv = await startTestServer();
+  try {
+    srv.store._seedToken("tok-admin", {
+      id: "u-admin",
+      email: "owner@example.com",
+      emailVerified: true,
+      googleSub: "gsub-admin",
+      aal: "aal2",
+    });
+
+    // Public storefront event tracking
+    const ev1 = await srv.call("/v1/store/event", {
+      method: "POST",
+      body: { type: "pageview", path: "/pricing", label: "Store · pricing" },
+    });
+    assert.equal(ev1.status, 200);
+    assert.equal(ev1.json.ok, true);
+
+    const ev2 = await srv.call("/v1/store/event", {
+      method: "POST",
+      body: { type: "download_click", path: "/download", label: "Windows v1.0.0", email: "buyer@gmail.com" },
+    });
+    assert.equal(ev2.status, 200);
+
+    // Overview includes store stats
+    const ov = await srv.call("/api/admin/overview", { token: "tok-admin" });
+    assert.equal(ov.status, 200);
+    assert.equal(ov.json.overview.store.pageViewsTotal, 1);
+    assert.equal(ov.json.overview.store.downloadClicks, 1);
+
+    // Store monitor endpoint returns health, traffic, and masked email in recentEvents
+    const mon = await srv.call("/api/admin/store-monitor", { token: "tok-admin" });
+    assert.equal(mon.status, 200);
+    assert.equal(mon.json.traffic.pageViews["/pricing"], 1);
+    assert.equal(mon.json.traffic.eventCounts.download_click, 1);
+    assert.ok(mon.json.traffic.recentEvents[0].email_masked.includes("@"));
+    assert.ok(!mon.json.traffic.recentEvents[0].email_masked.includes("buyer@gmail.com"));
+  } finally {
+    await srv.close();
+  }
+});

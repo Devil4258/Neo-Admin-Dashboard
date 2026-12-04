@@ -1,14 +1,24 @@
 "use strict";
 
+const crypto = require("crypto");
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
 const { createRateLimiter } = require("./rate-limit");
-const { createAuthMiddleware } = require("./middleware/auth");
+const { createAuthMiddleware, getClientIp } = require("./middleware/auth");
 const { createAuthRouter } = require("./routes/auth");
 const { createAdminRouter } = require("./routes/admin");
 const { createLicenseApiRouter } = require("./routes/license-api");
 const { createEphemeralSigningKeysIfDev } = require("./config");
+const { createStoreMonitor } = require("./store-monitor");
+
+function clientRateKey(req) {
+  const ip = getClientIp(req) || "unknown";
+  const auth = String(req.headers?.authorization || "").trim();
+  if (!auth) return ip;
+  const tokHash = crypto.createHash("sha256").update(auth).digest("hex").slice(0, 12);
+  return `${ip}:${tokHash}`;
+}
 
 function createApp({
   config,
@@ -17,9 +27,12 @@ function createApp({
   staticDir = path.join(__dirname, "..", "web-dist"),
   rateLimitOverrides = {},
   fetchImpl,
+  storeMonitor = createStoreMonitor(),
 } = {}) {
   const app = express();
   app.disable("x-powered-by");
+  // Trust Render / reverse-proxy X-Forwarded-For so req.ip reflects each client rather than one shared proxy IP
+  app.set("trust proxy", 1);
 
   app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -43,18 +56,36 @@ function createApp({
   app.use(express.json({ limit: "100kb" }));
 
   const limiters = {
-    auth: rateLimitOverrides.auth || createRateLimiter({ windowMs: 60_000, max: 20 }),
-    admin: rateLimitOverrides.admin || createRateLimiter({ windowMs: 60_000, max: 120 }),
+    auth:
+      rateLimitOverrides.auth ||
+      createRateLimiter({ windowMs: 60_000, max: 30, keyFn: clientRateKey }),
+    admin:
+      rateLimitOverrides.admin ||
+      createRateLimiter({ windowMs: 60_000, max: 240, keyFn: clientRateKey }),
     redeem:
       rateLimitOverrides.redeem ||
       createRateLimiter({
         windowMs: 15 * 60_000,
-        max: 5,
-        keyFn: (req) => `${req.authUser?.id || "anon"}:${req.clientIpPrefix || req.ip}`,
+        max: 10,
+        keyFn: clientRateKey,
         errorMessage: "Too many key redemption attempts. Wait 15 minutes.",
       }),
-    activate: rateLimitOverrides.activate || createRateLimiter({ windowMs: 60 * 60_000, max: 30 }),
-    refresh: rateLimitOverrides.refresh || createRateLimiter({ windowMs: 60 * 60_000, max: 120 }),
+    entitlement:
+      rateLimitOverrides.entitlement ||
+      createRateLimiter({ windowMs: 5 * 60_000, max: 240, keyFn: clientRateKey }),
+    activate:
+      rateLimitOverrides.activate ||
+      createRateLimiter({ windowMs: 5 * 60_000, max: 90, keyFn: clientRateKey }),
+    refresh:
+      rateLimitOverrides.refresh ||
+      createRateLimiter({ windowMs: 15 * 60_000, max: 120, keyFn: clientRateKey }),
+    storeEvent:
+      rateLimitOverrides.storeEvent ||
+      createRateLimiter({
+        windowMs: 60_000,
+        max: 90,
+        keyFn: (req) => getClientIp(req) || "unknown",
+      }),
   };
 
   const authMw = createAuthMiddleware({ store, config });
@@ -64,7 +95,10 @@ function createApp({
   });
 
   app.use("/api", createAuthRouter({ config, store, authMw, authLimiter: limiters.auth }));
-  app.use("/api/admin", createAdminRouter({ config, store, authMw, adminLimiter: limiters.admin }));
+  app.use(
+    "/api/admin",
+    createAdminRouter({ config, store, authMw, adminLimiter: limiters.admin, storeMonitor, staticDir }),
+  );
   app.use(
     "/v1",
     createLicenseApiRouter({
@@ -73,6 +107,7 @@ function createApp({
       authMw,
       signingKeys,
       limiters,
+      storeMonitor,
       ...(fetchImpl ? { fetchImpl } : {}),
     }),
   );

@@ -92,24 +92,45 @@ export function OverviewPage({ token }) {
   if (err) return <div className="alert">{err}</div>;
   if (!data) return <p style={{ color: "var(--muted)" }}>Loading overview...</p>;
 
+  const store = data.store || {};
+
   return (
     <div>
       <div className="grid-cards">
         <div className="card">
-          <div className="stat-label">Customers</div>
+          <div className="stat-label">NEO AI Users</div>
           <div className="stat-val">{data.totalCustomers}</div>
         </div>
         <div className="card">
-          <div className="stat-label">Active Subscriptions</div>
+          <div className="stat-label">Active Lifetime</div>
           <div className="stat-val">{data.activeSubscriptions}</div>
         </div>
         <div className="card">
-          <div className="stat-label">Active Devices</div>
+          <div className="stat-label">Active PCs</div>
           <div className="stat-val">{data.activeDevices}</div>
         </div>
         <div className="card">
           <div className="stat-label">Unused Keys</div>
           <div className="stat-val">{data.unusedKeys}</div>
+        </div>
+      </div>
+
+      <div className="grid-cards">
+        <div className="card">
+          <div className="stat-label">Store Revenue</div>
+          <div className="stat-val">${store.totalRevenueUsd ?? 0}</div>
+        </div>
+        <div className="card">
+          <div className="stat-label">Paid Store Orders</div>
+          <div className="stat-val">{store.paidOrders ?? 0}</div>
+        </div>
+        <div className="card">
+          <div className="stat-label">Pending Checkouts</div>
+          <div className="stat-val">{store.pendingOrders ?? 0}</div>
+        </div>
+        <div className="card">
+          <div className="stat-label">Live Store Views</div>
+          <div className="stat-val">{store.pageViewsTotal ?? 0}</div>
         </div>
       </div>
 
@@ -1071,6 +1092,282 @@ export function PaymentsPage({ token, role }) {
         <ReasonModal
           title={`Activate Lifetime for ${grantOrder}`}
           confirmLabel="Activate Lifetime"
+          onCancel={() => setGrantOrder(null)}
+          onSubmit={async (reason) => {
+            await apiRequest(`/api/admin/payments/${grantOrder}/grant-lifetime`, {
+              token,
+              method: "POST",
+              body: { reason },
+            });
+            setGrantOrder(null);
+            load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export function StoreMonitorPage({ token, role }) {
+  const canEdit = role === "operator" || role === "super_admin";
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [notice, setNotice] = useState("");
+  const [grantOrder, setGrantOrder] = useState(null);
+  const [quickEmail, setQuickEmail] = useState({ email: "", reason: "Paid manually via Store support" });
+
+  const load = () => {
+    apiRequest("/api/admin/store-monitor", { token })
+      .then((res) => {
+        setData(res);
+        setErr("");
+      })
+      .catch((e) => setErr(e.message));
+  };
+
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [token]);
+
+  const approveEmail = async (e) => {
+    e.preventDefault();
+    setErr("");
+    setNotice("");
+    try {
+      const res = await apiRequest("/api/admin/customers/grant-by-email", {
+        token,
+        method: "POST",
+        body: {
+          email: quickEmail.email,
+          plan_code: "lifetime",
+          max_devices: 3,
+          reason: quickEmail.reason || "Store admin approval",
+        },
+      });
+      setNotice(`Lifetime activated for ${res.customer?.email || quickEmail.email} — user can now click Verify & Launch NEO AI.`);
+      setQuickEmail({ email: "", reason: "Paid manually via Store support" });
+      load();
+    } catch (e2) {
+      setErr(e2.message);
+    }
+  };
+
+  if (err && !data) return <div className="alert">{err}</div>;
+  if (!data) return <p style={{ color: "var(--muted)" }}>Loading Store Monitor...</p>;
+
+  const health = data.health || {};
+  const orders = data.orders || [];
+  const orderSummary = data.orderSummary || {};
+  const usersSummary = data.usersSummary || {};
+  const traffic = data.traffic || {};
+  const pageViews = Object.entries(traffic.pageViews || {}).sort((a, b) => b[1] - a[1]);
+  const eventCounts = traffic.eventCounts || {};
+  const recentEvents = traffic.recentEvents || [];
+
+  return (
+    <div>
+      {err && <div className="alert">{err}</div>}
+      {data.warning && <div className="alert">{data.warning}</div>}
+      {notice && <div className="card" style={{ borderColor: "var(--ok)", color: "var(--ok)" }}>{notice}</div>}
+
+      <div className="grid-cards">
+        <div className="card">
+          <div className="stat-label">Store Revenue</div>
+          <div className="stat-val">${orderSummary.totalRevenueUsd ?? 0}</div>
+        </div>
+        <div className="card">
+          <div className="stat-label">Paid / Pending Orders</div>
+          <div className="stat-val">{orderSummary.paidOrders ?? 0} / {orderSummary.pendingOrders ?? 0}</div>
+        </div>
+        <div className="card">
+          <div className="stat-label">Store Page Views</div>
+          <div className="stat-val">{eventCounts.pageview ?? 0}</div>
+        </div>
+        <div className="card">
+          <div className="stat-label">Downloads / Checkouts</div>
+          <div className="stat-val">{eventCounts.download_click ?? 0} / {eventCounts.checkout_start ?? 0}</div>
+        </div>
+      </div>
+
+      <div className="split">
+        <div className="card">
+          <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+            <h3 style={{ margin: 0 }}>NEO AI Store Health & Config</h3>
+            <div className="row">
+              <a className="btn btn-sm" href="/" target="_blank" rel="noopener noreferrer">Open Store ↗</a>
+              <a className="btn btn-sm" href="/checkout" target="_blank" rel="noopener noreferrer">Checkout ↗</a>
+              <button type="button" className="btn btn-sm" onClick={load}>Refresh</button>
+            </div>
+          </div>
+          <table>
+            <tbody>
+              <tr>
+                <td>Storefront Build</td>
+                <td><StatusBadge status={health.storeBuildReady ? "active" : "offline"} /></td>
+              </tr>
+              <tr>
+                <td>NOWPayments API Key</td>
+                <td><StatusBadge status={health.nowpaymentsApiKeyConfigured ? "active" : "pending"} /></td>
+              </tr>
+              <tr>
+                <td>NOWPayments IPN Secret</td>
+                <td><StatusBadge status={health.ipnSecretConfigured ? "active" : "pending"} /></td>
+              </tr>
+              <tr>
+                <td>Payment Orders Table</td>
+                <td><StatusBadge status={health.paymentsTableReady ? "active" : "failed"} /></td>
+              </tr>
+              <tr>
+                <td>Lifetime Price</td>
+                <td className="mono">${health.lifetimePriceUsd ?? 40} USD (up to 3 PCs)</td>
+              </tr>
+              <tr>
+                <td>Windows Installer</td>
+                <td className="mono">{health.appVersion || "1.0.0"} {health.fileSize ? `· ${health.fileSize}` : ""}</td>
+              </tr>
+              <tr>
+                <td>Activated / Total Users</td>
+                <td className="mono">{usersSummary.activeSubscriptions ?? 0} / {usersSummary.totalCustomers ?? 0} ({usersSummary.activeDevices ?? 0} active PCs)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Store Page Traffic & Funnel</h3>
+          <div className="row" style={{ gap: 16, marginBottom: 14 }}>
+            <span className="badge badge-ok">Views: {eventCounts.pageview ?? 0}</span>
+            <span className="badge badge-ok">Downloads: {eventCounts.download_click ?? 0}</span>
+            <span className="badge badge-ok">Google Logins: {eventCounts.google_signin_click ?? 0}</span>
+            <span className="badge badge-warn">Checkouts: {eventCounts.checkout_start ?? 0}</span>
+            <span className="badge badge-danger">Checkout Errors: {eventCounts.checkout_error ?? 0}</span>
+          </div>
+          {pageViews.length === 0 ? (
+            <p className="empty">No storefront visits recorded since server boot (uptime {health.uptimeSeconds || 0}s). Open the live Store to verify.</p>
+          ) : (
+            <table>
+              <thead>
+                <tr><th>Store Route</th><th>Views</th></tr>
+              </thead>
+              <tbody>
+                {pageViews.map(([route, count]) => (
+                  <tr key={route}>
+                    <td className="mono">{route}</td>
+                    <td><strong>{count}</strong></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      {canEdit && (
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Quick Approve NEO AI User by Google Email</h3>
+          <form className="row" onSubmit={approveEmail}>
+            <input
+              className="input"
+              type="email"
+              required
+              placeholder="customer@gmail.com"
+              style={{ minWidth: 260 }}
+              value={quickEmail.email}
+              onChange={(e) => setQuickEmail({ ...quickEmail, email: e.target.value })}
+            />
+            <input
+              className="input"
+              required
+              placeholder="Audit reason"
+              style={{ minWidth: 240 }}
+              value={quickEmail.reason}
+              onChange={(e) => setQuickEmail({ ...quickEmail, reason: e.target.value })}
+            />
+            <button type="submit" className="btn btn-primary">Approve & Grant Lifetime</button>
+          </form>
+        </div>
+      )}
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Recent Store Checkout Orders</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Order ID</th>
+              <th>Customer Email</th>
+              <th>Amount</th>
+              <th>Coin</th>
+              <th>Status</th>
+              <th>Created</th>
+              {canEdit && <th>Action</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {orders.map((p) => (
+              <tr key={p.order_id}>
+                <td className="mono">{p.order_id}</td>
+                <td>{p.customer_email}</td>
+                <td>${p.amount_usd}</td>
+                <td className="mono">{p.pay_currency || "—"}</td>
+                <td><StatusBadge status={p.raw_status || p.status} /></td>
+                <td>{fmtDate(p.created_at)}</td>
+                {canEdit && (
+                  <td>
+                    {!p.license_granted_at ? (
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => setGrantOrder(p.order_id)}>
+                        Approve Lifetime
+                      </button>
+                    ) : (
+                      <span className="muted">Granted</span>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+            {orders.length === 0 && (
+              <tr><td colSpan={canEdit ? 7 : 6} className="empty">No store checkout orders yet.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Live Storefront Activity Feed</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Event</th>
+              <th>Page</th>
+              <th>Detail</th>
+              <th>User</th>
+              <th>IP Prefix</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody>
+            {recentEvents.map((ev) => (
+              <tr key={ev.id}>
+                <td><StatusBadge status={ev.type === "checkout_error" ? "failed" : ev.type === "checkout_start" ? "pending" : "active"} /> <span className="mono">{ev.type}</span></td>
+                <td className="mono">{ev.path}</td>
+                <td>{ev.label || "—"}</td>
+                <td className="mono">{ev.email_masked || "—"}</td>
+                <td className="mono">{ev.ip_prefix || "—"}</td>
+                <td>{fmtDate(ev.created_at)}</td>
+              </tr>
+            ))}
+            {recentEvents.length === 0 && (
+              <tr><td colSpan={6} className="empty">No live storefront events recorded yet in this session.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {grantOrder && (
+        <ReasonModal
+          title={`Approve Lifetime for ${grantOrder}`}
+          confirmLabel="Approve Lifetime"
           onCancel={() => setGrantOrder(null)}
           onSubmit={async (reason) => {
             await apiRequest(`/api/admin/payments/${grantOrder}/grant-lifetime`, {

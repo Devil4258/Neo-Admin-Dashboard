@@ -14,6 +14,27 @@ const NAV_ITEMS = [
   { id: "contact", label: "Contact", path: "/contact" },
 ];
 
+function trackStoreEvent(type, extra = {}) {
+  try {
+    const payload = JSON.stringify({
+      type,
+      path: extra.path || window.location.pathname || "/",
+      label: extra.label || "",
+      email: extra.email || "",
+    });
+    if (navigator.sendBeacon) {
+      const blob = new Blob([payload], { type: "application/json" });
+      if (navigator.sendBeacon("/v1/store/event", blob)) return;
+    }
+    fetch("/v1/store/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
+  } catch { /* ignore telemetry errors */ }
+}
+
 const LIFETIME_PERKS = [
   "All future NEO AI updates included",
   "New features, delivered automatically",
@@ -383,7 +404,11 @@ function DownloadView({ downloadInfo }) {
 
       {os === "windows" ? (
         downloadUrl ? (
-          <a className="dl-cta" href={downloadUrl}>
+          <a
+            className="dl-cta"
+            href={downloadUrl}
+            onClick={() => trackStoreEvent("download_click", { path: "/download", label: `Windows v${version}` })}
+          >
             <WindowsIcon />
             <span>DOWNLOAD FOR WINDOWS</span>
             <span aria-hidden="true">↓</span>
@@ -684,11 +709,15 @@ function CheckoutView({
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data?.ok || !data?.invoiceUrl) {
-        setError(data?.message || "Could not start NOWPayments checkout right now.");
+        const msg = data?.message || "Could not start NOWPayments checkout right now.";
+        trackStoreEvent("checkout_error", { path: "/checkout", label: msg, email: signedInEmail });
+        setError(msg);
         return;
       }
+      trackStoreEvent("checkout_start", { path: "/checkout", label: data.orderId || "Checkout redirect", email: signedInEmail });
       window.location.href = data.invoiceUrl;
     } catch {
+      trackStoreEvent("checkout_error", { path: "/checkout", label: "Network error", email: signedInEmail });
       setError("Network error starting checkout. Please try again.");
     } finally {
       setSubmitting(false);
@@ -969,9 +998,18 @@ export default function Store() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    trackStoreEvent("pageview", {
+      path: window.location.pathname || "/",
+      label: `Store · ${page}`,
+      email: session?.user?.email || "",
+    });
+  }, [page]);
+
   const handleGoogleLogin = async (returnPath = "/checkout") => {
     if (!supabase) return;
     setAuthBusy(true);
+    trackStoreEvent("google_signin_click", { path: returnPath, label: "Google Sign-In" });
     try {
       try {
         localStorage.setItem("neo-oauth-return", returnPath);

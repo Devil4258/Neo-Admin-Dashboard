@@ -1,5 +1,7 @@
 "use strict";
 
+const fs = require("fs");
+const path = require("path");
 const express = require("express");
 const { generateLicenseKey, hashLicenseKey } = require("../crypto-license");
 const { parseReason } = require("../middleware/auth");
@@ -8,7 +10,25 @@ const ALLOWED_ROLES = new Set(["super_admin", "operator", "readonly"]);
 const ALLOWED_CUSTOMER_STATUSES = new Set(["active", "suspended", "banned"]);
 const MAX_KEY_BATCH = 100;
 
-function createAdminRouter({ config, store, authMw, adminLimiter }) {
+function summarizeOrders(orders = []) {
+  const paid = orders.filter((o) => Boolean(o.license_granted_at) || String(o.status || "").toLowerCase() === "finished");
+  const pending = orders.filter(
+    (o) => !o.license_granted_at && ["pending", "waiting", "confirming", "sending", "partially_paid"].includes(String(o.status || "").toLowerCase()),
+  );
+  const failed = orders.filter(
+    (o) => !o.license_granted_at && ["failed", "expired", "refunded"].includes(String(o.status || "").toLowerCase()),
+  );
+  const totalRevenueUsd = paid.reduce((sum, o) => sum + (Number(o.amount_usd) || 0), 0);
+  return {
+    totalOrders: orders.length,
+    paidOrders: paid.length,
+    pendingOrders: pending.length,
+    failedOrders: failed.length,
+    totalRevenueUsd: Math.round(totalRevenueUsd * 100) / 100,
+  };
+}
+
+function createAdminRouter({ config, store, authMw, adminLimiter, storeMonitor = null, staticDir = null }) {
   const router = express.Router();
 
   router.use(adminLimiter);
@@ -22,9 +42,94 @@ function createAdminRouter({ config, store, authMw, adminLimiter }) {
   router.get("/overview", readOnly, async (_req, res) => {
     try {
       const overview = await store.getOverview();
-      res.json({ ok: true, overview });
+      let payments = [];
+      let paymentsTableReady = true;
+      try {
+        payments = await store.listPaymentOrders({ limit: 200 });
+      } catch (err) {
+        if (/payment_orders|schema cache|does not exist/i.test(err?.message || "")) {
+          paymentsTableReady = false;
+        }
+      }
+      const orderSummary = summarizeOrders(payments);
+      const monitor = storeMonitor ? storeMonitor.snapshot() : { eventCounts: {}, pageViews: {}, recentEvents: [] };
+      res.json({
+        ok: true,
+        overview: {
+          ...overview,
+          store: {
+            ...orderSummary,
+            paymentsTableReady,
+            nowpaymentsEnabled: Boolean(config.nowpaymentsApiKey && config.nowpaymentsIpnSecret),
+            lifetimePriceUsd: Number(config.lifetimePriceUsd || 40),
+            pageViewsTotal: monitor.eventCounts?.pageview || 0,
+            checkoutClicks: monitor.eventCounts?.checkout_start || 0,
+            downloadClicks: monitor.eventCounts?.download_click || 0,
+          },
+        },
+      });
     } catch {
       res.status(500).json({ ok: false, error: "overview_failed" });
+    }
+  });
+
+  // ── Store Page Monitoring ──────────────────────────────────────────────────
+  router.get("/store-monitor", readOnly, async (_req, res) => {
+    try {
+      let payments = [];
+      let paymentsTableReady = true;
+      let warning = "";
+      try {
+        payments = await store.listPaymentOrders({ limit: 150 });
+      } catch (err) {
+        if (/payment_orders|schema cache|does not exist/i.test(err?.message || "")) {
+          paymentsTableReady = false;
+          warning = "Run supabase/migrations/002_lifetime_only_and_nowpayments.sql in Supabase SQL Editor to enable payment_orders.";
+        } else {
+          throw err;
+        }
+      }
+      const overview = await store.getOverview();
+      const orderSummary = summarizeOrders(payments);
+      const monitor = storeMonitor
+        ? storeMonitor.snapshot()
+        : { startedAt: new Date().toISOString(), uptimeSeconds: 0, pageViews: {}, eventCounts: {}, recentEvents: [] };
+      const storeBuildReady = Boolean(
+        staticDir && fs.existsSync(path.join(staticDir, "store", "index.html")),
+      );
+
+      res.json({
+        ok: true,
+        warning,
+        health: {
+          storeBuildReady,
+          paymentsTableReady,
+          nowpaymentsApiKeyConfigured: Boolean(config.nowpaymentsApiKey),
+          ipnSecretConfigured: Boolean(config.nowpaymentsIpnSecret),
+          downloadConfigured: Boolean(config.neoDownloadUrl),
+          downloadUrl: config.neoDownloadUrl || "",
+          appVersion: config.neoAppVersion || "1.0.0",
+          fileSize: config.neoFileSize || "",
+          lifetimePriceUsd: Number(config.lifetimePriceUsd || 40),
+          uptimeSeconds: monitor.uptimeSeconds,
+          startedAt: monitor.startedAt,
+        },
+        usersSummary: {
+          totalCustomers: overview.totalCustomers,
+          activeSubscriptions: overview.activeSubscriptions,
+          activeDevices: overview.activeDevices,
+          suspendedCustomers: overview.suspendedCustomers,
+        },
+        orderSummary,
+        orders: payments.slice(0, 50),
+        traffic: {
+          pageViews: monitor.pageViews,
+          eventCounts: monitor.eventCounts,
+          recentEvents: monitor.recentEvents,
+        },
+      });
+    } catch {
+      res.status(500).json({ ok: false, error: "store_monitor_failed" });
     }
   });
 

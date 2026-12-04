@@ -147,5 +147,6 @@ function createAuthMiddleware({ store, config }) {
 module.exports = {
   ROLE_RANK,
   parseReason,
+  getClientIp,
   createAuthMiddleware,
 };
