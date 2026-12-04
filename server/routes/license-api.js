@@ -35,7 +35,20 @@ const FRIENDLY_ERRORS = {
   invalid_device_digest: "device_digest must be a 32-128 char lowercase hex digest (never send raw hardware serials).",
   nowpayments_not_configured: "NOWPayments checkout is not configured on the server yet.",
   nowpayments_error: "Could not create a NOWPayments checkout invoice right now.",
+  payments_schema_missing: "Database table payment_orders is missing in Supabase. Run supabase/migrations/002_lifetime_only_and_nowpayments.sql in Supabase SQL Editor.",
+  already_lifetime: "Your Google account already has an active Lifetime License.",
 };
+
+function resolvePublicOrigin(req, config) {
+  const configured = String(config?.appOrigin || "").trim().replace(/\/+$/, "");
+  if (configured && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configured)) {
+    return configured;
+  }
+  const fwdHost = String(req.headers["x-forwarded-host"] || req.get("host") || "").split(",")[0].trim();
+  const fwdProto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+  if (fwdHost) return `${fwdProto}://${fwdHost}`;
+  return configured || "http://localhost:4100";
+}
 
 function sortObjectKeys(val) {
   if (val === null || typeof val !== "object") return val;
@@ -148,81 +161,132 @@ function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters, 
 
   router.get("/plans", async (_req, res) => {
     try {
-      const all = await store.listPlans();
+      const [all, paymentsReady] = await Promise.all([
+        store.listPlans(),
+        store.isPaymentOrdersReady ? store.isPaymentOrdersReady().catch(() => false) : Promise.resolve(true),
+      ]);
       const active = all.filter((p) => p.is_active && p.code === "lifetime");
       res.json({
         ok: true,
         plans: active,
         lifetimePriceUsd: config.lifetimePriceUsd,
         nowpaymentsEnabled: Boolean(config.nowpaymentsApiKey),
+        paymentsReady: Boolean(paymentsReady),
       });
     } catch {
       errorJson(res, 500, "plans_unavailable");
     }
   });
 
-  router.post("/payments/nowpayments/create", limiters.activate, async (req, res) => {
-    try {
-      const email = String(req.body?.email || "").trim().toLowerCase();
-      const agreed = Boolean(req.body?.agreed);
-      if (!isValidEmail(email)) {
-        return res.status(400).json({ ok: false, error: "invalid_email", message: "Enter a valid Google email address." });
+  router.get(
+    "/account/entitlement",
+    limiters.activate,
+    authMw.attachVerifiedUser,
+    authMw.requireCustomer,
+    async (req, res) => {
+      try {
+        const sub = await store.getActiveEntitlement(req.customer.id);
+        return res.json({
+          ok: true,
+          email: req.customer.email,
+          entitled: Boolean(sub),
+          planCode: sub?.plan_code || null,
+          maxDevices: sub ? Math.min(3, Math.max(1, Number(sub.max_devices_override || sub.plans?.max_devices || 3))) : null,
+        });
+      } catch {
+        return res.status(500).json({ ok: false, error: "entitlement_check_failed" });
       }
-      if (!agreed) {
-        return res.status(400).json({ ok: false, error: "terms_required", message: "Please confirm the terms checkbox first." });
+    },
+  );
+
+  router.post(
+    "/payments/nowpayments/create",
+    limiters.activate,
+    authMw.attachVerifiedUser,
+    authMw.requireCustomer,
+    async (req, res) => {
+      try {
+        const email = String(req.customer?.email || "").trim().toLowerCase();
+        const agreed = Boolean(req.body?.agreed);
+        if (!isValidEmail(email)) {
+          return res.status(400).json({ ok: false, error: "invalid_email", message: "Your Google account email is missing or invalid." });
+        }
+        if (!agreed) {
+          return res.status(400).json({ ok: false, error: "terms_required", message: "Please confirm the terms checkbox first." });
+        }
+        const existingSub = await store.getActiveEntitlement(req.customer.id);
+        if (existingSub) {
+          return errorJson(res, 409, "already_lifetime");
+        }
+        if (!config.nowpaymentsApiKey) {
+          return errorJson(res, 503, "nowpayments_not_configured");
+        }
+
+        const orderId = `NEO-${crypto.randomBytes(12).toString("hex").toUpperCase()}`;
+        const amountUsd = Number(config.lifetimePriceUsd || 40);
+        await store.createPaymentOrder({
+          orderId,
+          customerEmail: email,
+          customerId: req.customer.id,
+          planCode: "lifetime",
+          amountUsd,
+          provider: "nowpayments",
+        });
+
+        const origin = resolvePublicOrigin(req, config);
+        const resp = await fetchImpl(`${config.nowpaymentsApiBase}/invoice`, {
+          method: "POST",
+          headers: {
+            "x-api-key": config.nowpaymentsApiKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            price_amount: amountUsd,
+            price_currency: "usd",
+            order_id: orderId,
+            order_description: "NEO AI Lifetime License (Up to 3 PCs)",
+            ipn_callback_url: `${origin}/v1/payments/nowpayments/ipn`,
+            success_url: `${origin}/checkout?order_id=${encodeURIComponent(orderId)}&status=success`,
+            cancel_url: `${origin}/checkout`,
+          }),
+        });
+        const rawText = typeof resp.text === "function" ? await resp.text() : "";
+        let data = {};
+        try {
+          data = rawText ? JSON.parse(rawText) : (typeof resp.json === "function" ? await resp.json().catch(() => ({})) : {});
+        } catch {
+          data = {};
+        }
+
+        if (!resp.ok || !data?.invoice_url) {
+          const npErr = String(data?.message || data?.error || (rawText && rawText.slice(0, 160)) || `NOWPayments HTTP ${resp.status}`);
+          console.error(`[payments] NOWPayments invoice failed status=${resp.status} msg=${npErr}`);
+          await store.updatePaymentOrder(orderId, { status: "failed", raw_status: npErr.slice(0, 120) }).catch(() => {});
+          return errorJson(res, 502, "nowpayments_error", { message: `NOWPayments error: ${npErr}` });
+        }
+
+        await store.updatePaymentOrder(orderId, {
+          provider_invoice_id: data.id ? String(data.id) : null,
+          invoice_url: String(data.invoice_url),
+        });
+
+        return res.status(201).json({
+          ok: true,
+          orderId,
+          invoiceUrl: String(data.invoice_url),
+          amountUsd,
+        });
+      } catch (err) {
+        console.error(`[payments] Create checkout error code=${err?.code || "unknown"} msg=${err?.message || ""}`);
+        if (err?.code === "payments_schema_missing") {
+          return errorJson(res, 503, "payments_schema_missing");
+        }
+        return errorJson(res, 500, "nowpayments_error", {
+          message: err?.message ? `Checkout error: ${err.message}` : undefined,
+        });
       }
-      if (!config.nowpaymentsApiKey) {
-        return errorJson(res, 503, "nowpayments_not_configured");
-      }
-
-      const orderId = `NEO-${crypto.randomBytes(12).toString("hex").toUpperCase()}`;
-      const amountUsd = Number(config.lifetimePriceUsd || 40);
-      await store.createPaymentOrder({
-        orderId,
-        customerEmail: email,
-        planCode: "lifetime",
-        amountUsd,
-        provider: "nowpayments",
-      });
-
-      const origin = config.appOrigin || `${req.protocol}://${req.get("host")}`;
-      const resp = await fetchImpl(`${config.nowpaymentsApiBase}/invoice`, {
-        method: "POST",
-        headers: {
-          "x-api-key": config.nowpaymentsApiKey,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          price_amount: amountUsd,
-          price_currency: "usd",
-          order_id: orderId,
-          order_description: "NEO AI Lifetime License (Up to 3 PCs)",
-          ipn_callback_url: `${origin}/v1/payments/nowpayments/ipn`,
-          success_url: `${origin}/checkout?order_id=${encodeURIComponent(orderId)}&status=success`,
-          cancel_url: `${origin}/checkout`,
-        }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.invoice_url) {
-        await store.updatePaymentOrder(orderId, { status: "failed", raw_status: String(data?.message || resp.status) });
-        return errorJson(res, 502, "nowpayments_error", { message: data?.message || undefined });
-      }
-
-      await store.updatePaymentOrder(orderId, {
-        provider_invoice_id: data.id ? String(data.id) : null,
-        invoice_url: String(data.invoice_url),
-      });
-
-      return res.status(201).json({
-        ok: true,
-        orderId,
-        invoiceUrl: String(data.invoice_url),
-        amountUsd,
-      });
-    } catch {
-      return errorJson(res, 500, "nowpayments_error");
-    }
-  });
+    },
+  );
 
   router.post("/payments/nowpayments/ipn", async (req, res) => {
     try {

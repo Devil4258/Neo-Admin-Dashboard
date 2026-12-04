@@ -126,6 +126,18 @@ export default function App() {
 
   useEffect(() => {
     let sub;
+    const consumeOAuthReturn = (activeSession) => {
+      if (!activeSession?.access_token) return false;
+      try {
+        const ret = localStorage.getItem("neo-oauth-return");
+        if (ret && ret.startsWith("/") && !ret.startsWith("/admin")) {
+          localStorage.removeItem("neo-oauth-return");
+          window.location.replace(ret);
+          return true;
+        }
+      } catch { /* storage unavailable */ }
+      return false;
+    };
     (async () => {
       try {
         const publicCfg = await loadPublicConfig();
@@ -134,9 +146,11 @@ export default function App() {
         const client = getSupabaseClient(publicCfg);
         setSupabase(client);
         const { data } = await client.auth.getSession();
+        if (consumeOAuthReturn(data.session || null)) return;
         setSession(data.session || null);
         await refreshAdminState(data.session || null);
         const listener = client.auth.onAuthStateChange(async (_event, nextSession) => {
+          if (consumeOAuthReturn(nextSession || null)) return;
           setSession(nextSession || null);
           await refreshAdminState(nextSession || null);
         });

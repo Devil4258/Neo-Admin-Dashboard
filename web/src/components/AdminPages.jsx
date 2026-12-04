@@ -985,12 +985,18 @@ export function TeamPage({ token }) {
 export function PaymentsPage({ token, role }) {
   const canEdit = role === "operator" || role === "super_admin";
   const [payments, setPayments] = useState([]);
+  const [diagnostics, setDiagnostics] = useState(null);
+  const [warning, setWarning] = useState("");
   const [grantOrder, setGrantOrder] = useState(null);
   const [err, setErr] = useState("");
 
   const load = () => {
     apiRequest("/api/admin/payments", { token })
-      .then((res) => setPayments(res.payments || []))
+      .then((res) => {
+        setPayments(res.payments || []);
+        setDiagnostics(res.diagnostics || null);
+        setWarning(res.warning || "");
+      })
       .catch((e) => setErr(e.message));
   };
 
@@ -1001,6 +1007,12 @@ export function PaymentsPage({ token, role }) {
   return (
     <div>
       {err && <div className="alert">{err}</div>}
+      {warning && <div className="alert">{warning}</div>}
+      {diagnostics && (!diagnostics.tableReady || !diagnostics.nowpaymentsApiKeyConfigured || !diagnostics.ipnSecretConfigured) && (
+        <div className="alert">
+          Setup status: Table ready: {String(diagnostics.tableReady)} · API key: {String(diagnostics.nowpaymentsApiKeyConfigured)} · IPN secret: {String(diagnostics.ipnSecretConfigured)}
+        </div>
+      )}
       <div className="card">
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 14 }}>
           <h3 style={{ margin: 0 }}>NOWPayments Orders ($40 Lifetime)</h3>

@@ -373,16 +373,29 @@ test("NOWPayments $40 Lifetime invoice creation, HMAC IPN verification, instant 
       aal: "aal1",
     });
 
-    // 1. Create $40 NOWPayments invoice
+    // 0. Unauthenticated checkout create is blocked (Google login required)
+    const noAuthPay = await srv.call("/v1/payments/nowpayments/create", {
+      method: "POST",
+      body: { agreed: true },
+    });
+    assert.equal(noAuthPay.status, 401);
+
+    // 1. Authenticated Google buyer checks entitlement then creates $40 NOWPayments invoice
+    const entBefore = await srv.call("/v1/account/entitlement", { token: "tok-late-buyer" });
+    assert.equal(entBefore.status, 200);
+    assert.equal(entBefore.json.entitled, false);
+
     const createRes = await srv.call("/v1/payments/nowpayments/create", {
       method: "POST",
-      body: { email: "crypto.buyer@gmail.com", agreed: true },
+      token: "tok-late-buyer",
+      body: { agreed: true },
     });
     assert.equal(createRes.status, 201);
     assert.equal(createRes.json.ok, true);
     assert.equal(createRes.json.amountUsd, 40);
     assert.equal(lastNpBody.price_amount, 40);
     assert.equal(lastNpBody.price_currency, "usd");
+    assert.ok(!lastNpBody.ipn_callback_url.includes("localhost:5173"), "Must use request/public origin instead of localhost:5173");
     const { orderId } = createRes.json;
 
     // 2. Unsigned / forged IPN rejected
@@ -425,6 +438,20 @@ test("NOWPayments $40 Lifetime invoice creation, HMAC IPN verification, instant 
     const statusDone = await srv.call(`/v1/payments/status/${orderId}`);
     assert.equal(statusDone.json.granted, true);
     assert.equal(statusDone.json.status, "finished");
+
+    const entAfter = await srv.call("/v1/account/entitlement", { token: "tok-late-buyer" });
+    assert.equal(entAfter.status, 200);
+    assert.equal(entAfter.json.entitled, true);
+    assert.equal(entAfter.json.planCode, "lifetime");
+
+    // Duplicate purchase prevented once Lifetime is active
+    const dupPay = await srv.call("/v1/payments/nowpayments/create", {
+      method: "POST",
+      token: "tok-late-buyer",
+      body: { agreed: true },
+    });
+    assert.equal(dupPay.status, 409);
+    assert.equal(dupPay.json.error, "already_lifetime");
 
     // 5. Buyer signs in with Google later and activates desktop device -> unlocks Lifetime automatically!
     const act = await srv.call("/v1/devices/activate", {

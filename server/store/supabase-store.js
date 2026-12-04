@@ -702,6 +702,7 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
   async function createPaymentOrder({
     orderId,
     customerEmail,
+    customerId = null,
     planCode = "lifetime",
     amountUsd,
     provider = "nowpayments",
@@ -712,6 +713,7 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
       .insert({
         order_id: orderId,
         customer_email: cleanEmail,
+        customer_id: customerId,
         plan_code: planCode,
         amount_usd: Number(amountUsd),
         provider,
@@ -719,7 +721,15 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
       })
       .select("*")
       .single();
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (/payment_orders|schema cache|does not exist/i.test(error.message || "")) {
+        throw Object.assign(
+          new Error("Payment orders table missing in Supabase. Run supabase/migrations/002_lifetime_only_and_nowpayments.sql."),
+          { code: "payments_schema_missing", status: 503 },
+        );
+      }
+      throw new Error(error.message);
+    }
     return data;
   }
 
@@ -744,12 +754,18 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
   }
 
   async function listPaymentOrders({ limit = 100 } = {}) {
-    const { data } = await db
+    const { data, error } = await db
       .from("payment_orders")
       .select("*")
       .order("created_at", { ascending: false })
       .limit(limit);
+    if (error) throw new Error(error.message);
     return data || [];
+  }
+
+  async function isPaymentOrdersReady() {
+    const { error } = await db.from("payment_orders").select("id", { head: true }).limit(1);
+    return !error;
   }
 
   async function markOrderPaidAndGrantLifetime(orderId, { payCurrency = null, providerPaymentId = null, rawStatus = "finished", source = "gateway" } = {}) {
@@ -815,6 +831,7 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
     getPaymentOrderByOrderId,
     updatePaymentOrder,
     listPaymentOrders,
+    isPaymentOrdersReady,
     markOrderPaidAndGrantLifetime,
     maskEmail,
   };

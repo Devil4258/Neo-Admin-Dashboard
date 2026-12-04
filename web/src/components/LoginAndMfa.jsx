@@ -24,6 +24,7 @@ export function LoginScreen({ supabase }) {
     setBusy(true);
     setErr("");
     try {
+      try { localStorage.removeItem("neo-oauth-return"); } catch { /* ignore */ }
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {

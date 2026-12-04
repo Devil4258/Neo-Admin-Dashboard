@@ -382,12 +382,12 @@ function createMemoryStore() {
     async findCustomerDevice(customerId, deviceHash) {
       return [...devices.values()].find((d) => d.customer_id === customerId && d.device_hash === deviceHash) || null;
     },
-    async createPaymentOrder({ orderId, customerEmail, planCode = "lifetime", amountUsd, provider = "nowpayments" }) {
+    async createPaymentOrder({ orderId, customerEmail, customerId = null, planCode = "lifetime", amountUsd, provider = "nowpayments" }) {
       const rec = {
         id: crypto.randomUUID(),
         order_id: orderId,
         customer_email: String(customerEmail || "").trim().toLowerCase(),
-        customer_id: null,
+        customer_id: customerId,
         plan_code: planCode,
         amount_usd: Number(amountUsd),
         pay_currency: null,
@@ -417,6 +417,9 @@ function createMemoryStore() {
     },
     async listPaymentOrders({ limit = 100 } = {}) {
       return [...paymentOrders.values()].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, limit);
+    },
+    async isPaymentOrdersReady() {
+      return true;
     },
     async markOrderPaidAndGrantLifetime(orderId, { payCurrency = null, providerPaymentId = null, rawStatus = "finished", source = "gateway" } = {}) {
       const order = paymentOrders.get(orderId);

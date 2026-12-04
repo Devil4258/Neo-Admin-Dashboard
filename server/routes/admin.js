@@ -453,10 +453,24 @@ function createAdminRouter({ config, store, authMw, adminLimiter }) {
 
   // ── Store Payments (NOWPayments & Manual Activation) ───────────────────────
   router.get("/payments", readOnly, async (_req, res) => {
+    const diagnostics = {
+      nowpaymentsApiKeyConfigured: Boolean(config.nowpaymentsApiKey),
+      ipnSecretConfigured: Boolean(config.nowpaymentsIpnSecret),
+      lifetimePriceUsd: Number(config.lifetimePriceUsd || 40),
+      tableReady: true,
+    };
     try {
       const payments = await store.listPaymentOrders({ limit: 150 });
-      res.json({ ok: true, payments });
-    } catch {
+      res.json({ ok: true, payments, diagnostics });
+    } catch (err) {
+      if (/payment_orders|schema cache|does not exist/i.test(err?.message || "")) {
+        return res.json({
+          ok: true,
+          payments: [],
+          diagnostics: { ...diagnostics, tableReady: false },
+          warning: "Run supabase/migrations/002_lifetime_only_and_nowpayments.sql in Supabase SQL Editor to enable payment_orders.",
+        });
+      }
       res.status(500).json({ ok: false, error: "payments_list_failed" });
     }
   });

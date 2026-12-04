@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { getSupabaseClient, loadPublicConfig } from "../src/api";
 import { SITE } from "./config";
 import neoLogo from "./assets/neo-logo.png";
 import neoLogoMark from "./assets/neo-logo-mark.png";
@@ -110,7 +111,22 @@ function TelegramIcon({ size = 15 }) {
   );
 }
 
-function Navbar({ currentPage, onNavigate }) {
+function GoogleIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8Z" />
+      <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5H1.2v3.1A12 12 0 0 0 12 24Z" />
+      <path fill="#FBBC05" d="M5.2 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.2a12 12 0 0 0 0 10.8l4-3.1Z" />
+      <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0A12 12 0 0 0 1.2 6.6l4 3.1c1-2.9 3.6-4.9 6.8-4.9Z" />
+    </svg>
+  );
+}
+
+function Navbar({ currentPage, session, entitlement, authBusy, onGoogleLogin, onSignOut, onNavigate }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const email = session?.user?.email || "";
+  const initial = (email[0] || "N").toUpperCase();
+
   return (
     <header className="nav-wrap">
       <div className="nav-pill">
@@ -147,6 +163,58 @@ function Navbar({ currentPage, onNavigate }) {
             <TelegramIcon size={15} />
             <span>{SITE.telegramHandle}</span>
           </a>
+
+          {email ? (
+            <div className="nav-user-wrap">
+              <button
+                type="button"
+                className="nav-avatar-btn"
+                onClick={() => setMenuOpen((v) => !v)}
+                aria-expanded={menuOpen}
+                title={email}
+              >
+                <span className="nav-avatar">{initial}</span>
+                <span className="nav-caret">▾</span>
+              </button>
+              {menuOpen && (
+                <div className="nav-user-menu">
+                  <div className="nav-user-email">{email}</div>
+                  <div className="nav-user-plan">
+                    {entitlement?.entitled ? "✓ Lifetime Active (3 PCs)" : "No active license yet"}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      setMenuOpen(false);
+                      onNavigate(entitlement?.entitled ? "/download" : "/checkout", e);
+                    }}
+                  >
+                    {entitlement?.entitled ? "Download NEO" : "Buy Lifetime ($40)"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onSignOut();
+                    }}
+                  >
+                    Sign out
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="nav-login-btn"
+              disabled={authBusy}
+              onClick={() => onGoogleLogin(window.location.pathname || "/")}
+            >
+              <GoogleIcon />
+              <span>{authBusy ? "Connecting..." : "Sign in"}</span>
+            </button>
+          )}
+
           <a
             className="nav-cta"
             href="/checkout"
@@ -555,14 +623,24 @@ function ContactView() {
   );
 }
 
-function CheckoutView({ priceUsd, nowpaymentsEnabled, onNavigate }) {
+function CheckoutView({
+  priceUsd,
+  nowpaymentsEnabled,
+  paymentsReady,
+  session,
+  entitlement,
+  authBusy,
+  onGoogleLogin,
+  onSignOut,
+  onNavigate,
+}) {
   const params = new URLSearchParams(window.location.search);
   const initialOrderId = params.get("order_id") || "";
-  const [email, setEmail] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [orderStatus, setOrderStatus] = useState(null);
+  const signedInEmail = session?.user?.email || "";
 
   useEffect(() => {
     if (!initialOrderId) return undefined;
@@ -586,8 +664,8 @@ function CheckoutView({ priceUsd, nowpaymentsEnabled, onNavigate }) {
   const submitCheckout = async (e) => {
     e.preventDefault();
     setError("");
-    if (!email.trim() || !email.includes("@")) {
-      setError("Enter the Google email address you use to sign in to NEO AI.");
+    if (!session?.access_token) {
+      setError("Sign in with your Google account first.");
       return;
     }
     if (!agreed) {
@@ -598,8 +676,11 @@ function CheckoutView({ priceUsd, nowpaymentsEnabled, onNavigate }) {
     try {
       const resp = await fetch("/v1/payments/nowpayments/create", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim().toLowerCase(), agreed }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ agreed }),
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data?.ok || !data?.invoiceUrl) {
@@ -657,6 +738,33 @@ function CheckoutView({ priceUsd, nowpaymentsEnabled, onNavigate }) {
             </div>
           )}
         </div>
+      ) : entitlement?.entitled ? (
+        <div className="pay-card">
+          <div className="pay-header">
+            <div>
+              <p className="pay-kicker">LICENSE ACTIVE</p>
+              <h1>You already own NEO AI Lifetime</h1>
+              <p className="muted">Signed in as <strong>{signedInEmail}</strong> (up to {entitlement.maxDevices || 3} Windows PCs).</p>
+            </div>
+            <div className="pay-plan-pill">
+              <span>STATUS</span>
+              <strong>✓ LIFETIME ACTIVE</strong>
+            </div>
+          </div>
+          <div className="pay-success-box">
+            <h3>Ready to use NEO AI on Windows</h3>
+            <p>
+              Download NEO below, sign in with <strong>{signedInEmail}</strong>, and click{" "}
+              <strong>Activate Existing Plan on This Device</strong>.
+            </p>
+            <div style={{ marginTop: 18 }}>
+              <button type="button" className="dl-cta" onClick={(e) => onNavigate("/download", e)}>
+                <WindowsIcon />
+                <span>DOWNLOAD NEO FOR WINDOWS</span>
+              </button>
+            </div>
+          </div>
+        </div>
       ) : (
         <form className="pay-card" onSubmit={submitCheckout}>
           <div className="pay-header">
@@ -680,22 +788,43 @@ function CheckoutView({ priceUsd, nowpaymentsEnabled, onNavigate }) {
 
           <div className="pay-grid">
             <div className="pay-panel">
-              <span className="pay-tag">Instant activation</span>
-              <p className="muted">
-                Your access enables automatically on your Google account as soon as NOWPayments confirms the transaction.
-              </p>
-              <label className="pay-label" htmlFor="checkout-email">
-                ACCESS WILL BE ACTIVATED ON (GOOGLE EMAIL)
-              </label>
-              <input
-                id="checkout-email"
-                type="email"
-                required
-                className="pay-input"
-                placeholder="your.email@gmail.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
+              {signedInEmail ? (
+                <>
+                  <span className="pay-tag">Instant activation</span>
+                  <p className="muted">
+                    Your access is enabled automatically on this verified Google account as soon as NOWPayments confirms payment.
+                  </p>
+                  <p className="pay-label">ACCESS WILL BE ACTIVATED ON</p>
+                  <div className="pay-verified-email">
+                    <strong>{signedInEmail}</strong>
+                    <button type="button" className="pay-switch-btn" onClick={onSignOut}>
+                      Switch account
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="pay-tag warn">Step 1 · Google Sign-In</span>
+                  <p className="muted" style={{ marginBottom: 14 }}>
+                    Sign in with Google first so your Lifetime license activates directly on the exact Gmail you use inside NEO AI.
+                  </p>
+                  <button
+                    type="button"
+                    className="pay-google-btn"
+                    disabled={authBusy}
+                    onClick={() => onGoogleLogin("/checkout")}
+                  >
+                    <GoogleIcon />
+                    <span>{authBusy ? "Redirecting to Google..." : "Continue with Google"}</span>
+                  </button>
+                </>
+              )}
+
+              {paymentsReady === false && (
+                <p className="pay-warn">
+                  Database migration pending: run <code>002_lifetime_only_and_nowpayments.sql</code> in Supabase SQL Editor.
+                </p>
+              )}
               {nowpaymentsEnabled === false && (
                 <p className="pay-warn">
                   NOWPayments API keys are not set on Render yet. Message{" "}
@@ -707,7 +836,7 @@ function CheckoutView({ priceUsd, nowpaymentsEnabled, onNavigate }) {
             <div className="pay-panel">
               <p className="pay-kicker" style={{ marginBottom: 12 }}>HOW IT WORKS</p>
               <ol className="pay-steps">
-                <li>Enter the Google account email you use in NEO AI</li>
+                <li>Sign in with your Google account</li>
                 <li>Pay ${priceUsd} securely via NOWPayments crypto checkout</li>
                 <li>Your Lifetime license activates automatically on confirmation</li>
                 <li>Open NEO on Windows and sign in — that&apos;s it</li>
@@ -735,8 +864,12 @@ function CheckoutView({ priceUsd, nowpaymentsEnabled, onNavigate }) {
                 Telegram {SITE.telegramHandle}
               </a>
             </span>
-            <button type="submit" className="pay-submit" disabled={submitting}>
-              {submitting ? "Starting NOWPayments..." : `Pay $${priceUsd} with NOWPayments →`}
+            <button type="submit" className="pay-submit" disabled={submitting || !signedInEmail}>
+              {!signedInEmail
+                ? "Sign in with Google to pay →"
+                : submitting
+                  ? "Starting NOWPayments..."
+                  : `Pay $${priceUsd} with NOWPayments →`}
             </button>
           </div>
         </form>
@@ -749,10 +882,15 @@ export default function Store() {
   const [planConfig, setPlanConfig] = useState({
     lifetimePriceUsd: SITE.priceUsd || 40,
     nowpaymentsEnabled: null,
+    paymentsReady: true,
     maxDevices: 3,
   });
   const [downloadInfo, setDownloadInfo] = useState({ downloadUrl: "", version: "", fileSize: "" });
   const [page, setPage] = useState(() => pageFromPath(window.location.pathname));
+  const [supabase, setSupabase] = useState(null);
+  const [session, setSession] = useState(null);
+  const [entitlement, setEntitlement] = useState(null);
+  const [authBusy, setAuthBusy] = useState(false);
 
   useEffect(() => {
     const onPop = () => setPage(pageFromPath(window.location.pathname));
@@ -771,6 +909,40 @@ export default function Store() {
   }, []);
 
   useEffect(() => {
+    let sub;
+    (async () => {
+      try {
+        const pub = await loadPublicConfig();
+        if (!pub?.configured) return;
+        const client = getSupabaseClient(pub);
+        setSupabase(client);
+        const { data } = await client.auth.getSession();
+        setSession(data.session || null);
+        const listener = client.auth.onAuthStateChange((_ev, nextSession) => {
+          setSession(nextSession || null);
+        });
+        sub = listener.data?.subscription;
+      } catch {
+        /* ignore auth init error on store */
+      }
+    })();
+    return () => sub?.unsubscribe?.();
+  }, []);
+
+  useEffect(() => {
+    if (!session?.access_token) {
+      setEntitlement(null);
+      return;
+    }
+    fetch("/v1/account/entitlement", {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.ok && setEntitlement(d))
+      .catch(() => {});
+  }, [session?.access_token]);
+
+  useEffect(() => {
     fetch("/v1/plans")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -779,6 +951,7 @@ export default function Store() {
         setPlanConfig({
           lifetimePriceUsd: Number(d.lifetimePriceUsd) || SITE.priceUsd || 40,
           nowpaymentsEnabled: typeof d.nowpaymentsEnabled === "boolean" ? d.nowpaymentsEnabled : null,
+          paymentsReady: typeof d.paymentsReady === "boolean" ? d.paymentsReady : true,
           maxDevices: life?.max_devices || 3,
         });
       })
@@ -796,6 +969,31 @@ export default function Store() {
       .catch(() => {});
   }, []);
 
+  const handleGoogleLogin = async (returnPath = "/checkout") => {
+    if (!supabase) return;
+    setAuthBusy(true);
+    try {
+      try {
+        localStorage.setItem("neo-oauth-return", returnPath);
+      } catch { /* ignore */ }
+      await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+          queryParams: { prompt: "select_account" },
+        },
+      });
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await supabase?.auth.signOut();
+    setSession(null);
+    setEntitlement(null);
+  };
+
   const navigate = (path, e) => {
     if (e) e.preventDefault();
     if (window.location.pathname !== path) {
@@ -810,7 +1008,15 @@ export default function Store() {
 
   return (
     <div className="cosmos-shell">
-      <Navbar currentPage={page} onNavigate={navigate} />
+      <Navbar
+        currentPage={page}
+        session={session}
+        entitlement={entitlement}
+        authBusy={authBusy}
+        onGoogleLogin={handleGoogleLogin}
+        onSignOut={handleSignOut}
+        onNavigate={navigate}
+      />
 
       <div className="wrap">
         {page === "home" && (
@@ -882,6 +1088,12 @@ export default function Store() {
           <CheckoutView
             priceUsd={planConfig.lifetimePriceUsd}
             nowpaymentsEnabled={planConfig.nowpaymentsEnabled}
+            paymentsReady={planConfig.paymentsReady}
+            session={session}
+            entitlement={entitlement}
+            authBusy={authBusy}
+            onGoogleLogin={handleGoogleLogin}
+            onSignOut={handleSignOut}
             onNavigate={navigate}
           />
         )}
