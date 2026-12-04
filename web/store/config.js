@@ -2,7 +2,7 @@
 export const SITE = {
   supportEmail: "",      // e.g. "support@yourdomain.com"
   paymentMethods: "",    // e.g. "bKash, Nagad, Card"
-  downloadUrl: "",       // e.g. "https://github.com/Devil4258/NEO-Ai/releases/download/v1.0.0/NEO.Setup.1.0.0.exe" (or set NEO_DOWNLOAD_URL in Render)
+  downloadUrl: "https://github.com/Devil4258/NEO-Ai/releases/download/v1.0.0/NEO.Setup.1.0.0.exe",
   version: "1.0.0",
   fileSize: "199 MB",
   prices: { monthly: "", yearly: "", lifetime: "" },

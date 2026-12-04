@@ -66,14 +66,16 @@ function DownloadPage({ downloadInfo, onBack }) {
         >
           ← Back to store
         </a>
-        <span className="dl-badge">
-          <i aria-hidden="true" /> NEO DESKTOP
-        </span>
       </div>
 
       <main className="dl-card">
-        <div className="dl-logo">
-          <Logo size={68} />
+        <div className="dl-logo-wrap">
+          <div className="dl-logo">
+            <Logo size={68} />
+          </div>
+          <span className="dl-badge dl-badge-float">
+            <i aria-hidden="true" /> NEO AI
+          </span>
         </div>
 
         <h1>
@@ -81,7 +83,11 @@ function DownloadPage({ downloadInfo, onBack }) {
           <br />
           Experience
         </h1>
-        <p className="dl-sub">Your personal AI companion is ready for activation.</p>
+        <p className="dl-sub">
+          Your personal AI companion is ready
+          <br />
+          for activation.
+        </p>
 
         <div className="dl-tabs" role="tablist" aria-label="Operating system">
           <button
@@ -134,9 +140,9 @@ function DownloadPage({ downloadInfo, onBack }) {
         )}
 
         <p className="dl-meta">
-          <span>• {fileSize}</span>
-          <span>• VERSION {version}</span>
-          <span>• WIN 10/11 x64</span>
+          <span><i aria-hidden="true" /> {fileSize}</span>
+          <span><i aria-hidden="true" /> VERSION {version}</span>
+          <span><i aria-hidden="true" /> WIN 10/11 x64</span>
         </p>
       </main>
     </div>
