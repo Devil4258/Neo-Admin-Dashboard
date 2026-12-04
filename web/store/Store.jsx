@@ -20,7 +20,7 @@ const STEPS = [
 ];
 
 function isDownloadPath(pathname) {
-  return /^\/store\/download\/?$/.test(pathname || "");
+  return /^\/(?:store\/)?download\/?$/.test(pathname || "");
 }
 
 function Logo({ size = 40 }) {
@@ -58,7 +58,7 @@ function DownloadPage({ downloadInfo, onBack }) {
       <div className="dl-top">
         <a
           className="dl-back"
-          href="/store"
+          href="/"
           onClick={(e) => {
             e.preventDefault();
             onBack();
@@ -178,15 +178,15 @@ export default function Store() {
   const openDownload = (e) => {
     if (e) e.preventDefault();
     if (!isDownloadPath(window.location.pathname)) {
-      window.history.pushState(null, "", "/store/download");
+      window.history.pushState(null, "", "/download");
     }
     setView("download");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const openStore = () => {
-    if (window.location.pathname !== "/store") {
-      window.history.pushState(null, "", "/store");
+    if (window.location.pathname !== "/") {
+      window.history.pushState(null, "", "/");
     }
     setView("store");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -216,7 +216,7 @@ export default function Store() {
           <a href="#features">Features</a>
           <a href="#steps">How it works</a>
           <a href="#faq">FAQ</a>
-          <a href="/store/download" onClick={openDownload}>Download</a>
+          <a href="/download" onClick={openDownload}>Download</a>
           <a className="btn solid" href="#pricing">Buy NEO</a>
         </nav>
       </header>
@@ -226,7 +226,7 @@ export default function Store() {
           <h1>Say it.<br /><span>NEO does it.</span></h1>
           <p className="lead">A personal voice assistant for your Windows PC, with a companion screen on your phone.</p>
           <div className="actions">
-            <a className="btn solid" href="/store/download" onClick={openDownload}>Get NEO for Windows</a>
+            <a className="btn solid" href="/download" onClick={openDownload}>Get NEO for Windows</a>
             <a className="btn" href="#steps">See how it works</a>
           </div>
           <p className="muted">{meta}</p>

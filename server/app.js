@@ -75,17 +75,21 @@ function createApp({
     }),
   );
 
-  // Serve built React SPA and store page when present (never expose server/ or .env)
+  // Serve built store page at / and /download, and Admin Dashboard at /admin and /auth/callback
   if (staticDir && fs.existsSync(staticDir)) {
-    app.use(express.static(staticDir));
+    app.use(express.static(staticDir, { index: false }));
+    const adminIndex = path.join(staticDir, "index.html");
     const storeIndex = path.join(staticDir, "store", "index.html");
-    app.get(["/store", "/store/*"], (_req, res, next) => {
+    app.get(["/", "/download", "/download/*", "/store", "/store/*"], (_req, res, next) => {
       if (!fs.existsSync(storeIndex)) return next();
       return res.sendFile(storeIndex);
     });
+    app.get(["/admin", "/admin/*", "/auth/callback"], (_req, res) => {
+      return res.sendFile(adminIndex);
+    });
     app.get("*", (req, res, next) => {
       if (req.path.startsWith("/api/") || req.path.startsWith("/v1/")) return next();
-      return res.sendFile(path.join(staticDir, "index.html"));
+      return res.sendFile(adminIndex);
     });
   }
 

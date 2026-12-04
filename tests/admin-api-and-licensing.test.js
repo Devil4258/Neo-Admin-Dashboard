@@ -375,8 +375,11 @@ test("Public /v1/plans and /store route serve store page separately from admin d
     assert.equal(plansJson.ok, true);
     assert.ok(plansJson.plans.some((p) => p.code === "monthly"));
 
-    const adminHtml = await (await fetch(`${baseUrl}/`)).text();
-    assert.match(adminHtml, /<title>Admin<\/title>/);
+    const rootStoreHtml = await (await fetch(`${baseUrl}/`)).text();
+    assert.match(rootStoreHtml, /<title>Store<\/title>/);
+
+    const dlPageHtml = await (await fetch(`${baseUrl}/download`)).text();
+    assert.match(dlPageHtml, /<title>Store<\/title>/);
 
     const storeHtml = await (await fetch(`${baseUrl}/store`)).text();
     assert.match(storeHtml, /<title>Store<\/title>/);
@@ -386,6 +389,12 @@ test("Public /v1/plans and /store route serve store page separately from admin d
 
     const storeDlHtml = await (await fetch(`${baseUrl}/store/download`)).text();
     assert.match(storeDlHtml, /<title>Store<\/title>/);
+
+    const adminHtml = await (await fetch(`${baseUrl}/admin`)).text();
+    assert.match(adminHtml, /<title>Admin<\/title>/);
+
+    const adminSubHtml = await (await fetch(`${baseUrl}/admin/overview`)).text();
+    assert.match(adminSubHtml, /<title>Admin<\/title>/);
 
     const dlInfo = await (await fetch(`${baseUrl}/v1/download`)).json();
     assert.equal(dlInfo.ok, true);

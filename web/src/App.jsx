@@ -83,8 +83,8 @@ export default function App() {
 
   useEffect(() => {
     if (authState.status !== "ready") return;
-    if (location.pathname !== "/" || location.hash.slice(1) !== tab) {
-      history.replaceState(null, "", `/#${tab}`);
+    if (location.pathname !== "/admin" || location.hash.slice(1) !== tab) {
+      history.replaceState(null, "", `/admin#${tab}`);
     }
   }, [authState.status, tab]);
 
