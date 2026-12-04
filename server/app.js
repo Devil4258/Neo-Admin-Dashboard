@@ -82,7 +82,21 @@ function createApp({
     app.use(express.static(staticDir, { index: false }));
     const adminIndex = path.join(staticDir, "index.html");
     const storeIndex = path.join(staticDir, "store", "index.html");
-    app.get(["/", "/checkout", "/checkout/*", "/download", "/download/*", "/store", "/store/*"], (_req, res, next) => {
+    const storeRoutes = [
+      "/",
+      "/about",
+      "/pricing",
+      "/download",
+      "/download/*",
+      "/blog",
+      "/guide",
+      "/contact",
+      "/checkout",
+      "/checkout/*",
+      "/store",
+      "/store/*",
+    ];
+    app.get(storeRoutes, (_req, res, next) => {
       if (!fs.existsSync(storeIndex)) return next();
       return res.sendFile(storeIndex);
     });

@@ -1,40 +1,96 @@
 import React, { useEffect, useState } from "react";
 import { SITE } from "./config";
+import neoLogo from "./assets/neo-logo.png";
+import neoLogoMark from "./assets/neo-logo-mark.png";
 
-const FEATURES = [
-  ["Talk to it", "Speak naturally and NEO answers in voice."],
-  ["Desktop app", "A dedicated NEO interface on your Windows PC."],
-  ["Phone remote", "Reach NEO from your phone with call-style controls."],
-];
-
-const STEPS = [
-  ["1. Buy Lifetime ($40)", "Enter your Google email and pay once via NOWPayments."],
-  ["2. Download NEO", "Install the Windows desktop app and sign in with Google."],
-  ["3. Instant Unlock", "Your Lifetime license activates automatically on up to 3 PCs."],
+const NAV_ITEMS = [
+  { id: "home", label: "Home", path: "/" },
+  { id: "about", label: "About", path: "/about" },
+  { id: "pricing", label: "Pricing", path: "/pricing" },
+  { id: "download", label: "Download", path: "/download" },
+  { id: "blog", label: "Blog", path: "/blog" },
+  { id: "guide", label: "Guide", path: "/guide" },
+  { id: "contact", label: "Contact", path: "/contact" },
 ];
 
 const LIFETIME_PERKS = [
   "All future NEO AI updates included",
-  "New features delivered automatically",
+  "New features, delivered automatically",
   "Use it on up to 3 Windows PCs",
-  "Bring your own AI API keys — zero monthly fees",
-  "Instant automatic activation via NOWPayments",
+  "Voice desktop companion + phone remote screen",
+  "Your own AI API keys — zero limits from us",
 ];
 
-function isDownloadPath(pathname) {
-  return /^\/(?:store\/)?download\/?$/.test(pathname || "");
+const BLOG_POSTS = [
+  {
+    tag: "ARCHITECTURE",
+    readTime: "4 min read",
+    title: "Why voice-first desktops replace 14 open browser tabs",
+    excerpt:
+      "Typing into stacked chat windows slows every workflow down. Talking directly to a local desktop companion lets you stay in flow while NEO acts.",
+    points: [
+      "Always-available desktop companion with instant voice interaction.",
+      "Phone remote screen lets you check and trigger actions away from your desk.",
+      "Direct API key control keeps your usage private and uncapped.",
+    ],
+  },
+  {
+    tag: "OWNERSHIP",
+    readTime: "3 min read",
+    title: "Own your AI software instead of renting another $20/mo wrapper",
+    excerpt:
+      "Subscriptions add up fast. NEO AI gives you the entire Windows desktop platform for a single $40 Lifetime license on up to 3 PCs.",
+    points: [
+      "Pay once ($40) via NOWPayments crypto or admin-issued activation key.",
+      "Bring your preferred Gemini, OpenAI, or OpenRouter API keys directly.",
+      "Move seats anytime using one-click PC deactivation.",
+    ],
+  },
+  {
+    tag: "REMOTE WORKFLOW",
+    readTime: "5 min read",
+    title: "Desktop + Phone Remote: one assistant across two screens",
+    excerpt:
+      "Start a coding or voice session at your workstation and stay connected from your phone without exposing unsafe endpoints.",
+    points: [
+      "Encrypted desktop-to-phone companion screen controls.",
+      "Built for fast daily automation on Windows 10 & Windows 11.",
+      "Direct human updates & announcements in Telegram @Mr_Devil_1999.",
+    ],
+  },
+];
+
+const GUIDE_SECTIONS = [
+  { id: "quick-start", label: "Quick Start" },
+  { id: "requirements", label: "System Requirements" },
+  { id: "installation", label: "Installation" },
+  { id: "activation", label: "Account & Activation" },
+  { id: "commands", label: "Your First Commands" },
+  { id: "troubleshooting", label: "Troubleshooting" },
+  { id: "get-help", label: "Get Help" },
+];
+
+function pageFromPath(pathname) {
+  const clean = (pathname || "/").replace(/^\/store(?=\/|$)/, "") || "/";
+  if (/^\/about\/?$/.test(clean)) return "about";
+  if (/^\/pricing\/?$/.test(clean)) return "pricing";
+  if (/^\/download\/?$/.test(clean)) return "download";
+  if (/^\/blog\/?$/.test(clean)) return "blog";
+  if (/^\/guide\/?$/.test(clean)) return "guide";
+  if (/^\/contact\/?$/.test(clean)) return "contact";
+  if (/^\/checkout\/?$/.test(clean)) return "checkout";
+  return "home";
 }
 
-function isCheckoutPath(pathname) {
-  return /^\/(?:store\/)?checkout\/?$/.test(pathname || "");
-}
-
-function Logo({ size = 40 }) {
+function NeoBrandLogo({ size = 28, clean = false }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 1024 1024" aria-hidden="true">
-      <path d="M512 146L830 329V695L512 877L194 695V329Z" fill="none" stroke="#a78bfa" strokeWidth="40" strokeLinejoin="round" />
-      <path d="M366 450V574M439 384V640M512 329V695M585 384V640M658 450V574" stroke="#e9d5ff" strokeWidth="44" strokeLinecap="round" />
-    </svg>
+    <img
+      src={clean ? neoLogoMark : neoLogo}
+      alt="NEO AI"
+      width={size}
+      height={size}
+      className={clean ? "neo-logo-img clean" : "neo-logo-img"}
+    />
   );
 }
 
@@ -46,7 +102,167 @@ function WindowsIcon() {
   );
 }
 
-function DownloadPage({ downloadInfo, onBack }) {
+function TelegramIcon({ size = 15 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M21.9 4.6c.3-1.2-.5-1.7-1.4-1.4L2.9 10c-1.2.5-1.2 1.2-.2 1.5l4.5 1.4 10.4-6.5c.5-.3.9-.1.6.2l-8.4 7.6-.3 4.6c.5 0 .7-.2 1-.5l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l2.7-14.2Z" />
+    </svg>
+  );
+}
+
+function Navbar({ currentPage, onNavigate }) {
+  return (
+    <header className="nav-wrap">
+      <div className="nav-pill">
+        <a
+          className="nav-brand"
+          href="/"
+          onClick={(e) => onNavigate("/", e)}
+        >
+          <NeoBrandLogo size={26} />
+          <span>{SITE.brandName}</span>
+        </a>
+
+        <nav className="nav-links" aria-label="Main navigation">
+          {NAV_ITEMS.map((item) => (
+            <a
+              key={item.id}
+              href={item.path}
+              className={currentPage === item.id ? "active" : ""}
+              onClick={(e) => onNavigate(item.path, e)}
+            >
+              {item.label}
+            </a>
+          ))}
+        </nav>
+
+        <div className="nav-actions">
+          <a
+            className="nav-tg"
+            href={SITE.telegramUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`Telegram ${SITE.telegramHandle}`}
+          >
+            <TelegramIcon size={15} />
+            <span>{SITE.telegramHandle}</span>
+          </a>
+          <a
+            className="nav-cta"
+            href="/checkout"
+            onClick={(e) => onNavigate("/checkout", e)}
+          >
+            Get Started →
+          </a>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function LifetimePricingSection({ priceUsd, maxDevices, onNavigate }) {
+  return (
+    <section id="pricing" className="lifetime-section">
+      <article className="lifetime-card">
+        <div className="lifetime-top">
+          <span className="lifetime-label">LIFETIME · NEO AI</span>
+          <span className="lifetime-badge">BEST VALUE</span>
+        </div>
+        <div className="lifetime-price-row">
+          <span className="lifetime-price">${priceUsd}</span>
+          <span className="muted">one-time</span>
+        </div>
+        <p className="lifetime-sub">∞ No monthly fee. Yours for life.</p>
+        <hr className="lifetime-div" />
+        <p className="lifetime-kicker">WHAT YOU GET</p>
+        <ul className="lifetime-list">
+          {LIFETIME_PERKS.map((perk) => (
+            <li key={perk}>{perk.replace("3 Windows PCs", `${maxDevices} Windows PCs`)}</li>
+          ))}
+        </ul>
+
+        <div className="lifetime-support-box">
+          <p className="lifetime-kicker">SUPPORT & COMMUNITY</p>
+          <ul>
+            <li>
+              <a href={SITE.telegramUrl} target="_blank" rel="noopener noreferrer">
+                Official Telegram channel & updates ({SITE.telegramHandle})
+              </a>
+            </li>
+            <li>Direct Telegram support from the NEO AI team</li>
+            <li>
+              <a href="/guide" onClick={(e) => onNavigate("/guide", e)}>
+                Step-by-step setup & activation guide
+              </a>
+            </li>
+          </ul>
+        </div>
+
+        <a
+          className="lifetime-cta"
+          href="/checkout"
+          onClick={(e) => onNavigate("/checkout", e)}
+        >
+          <span>GET LIFETIME</span>
+          <span className="lifetime-arrow" aria-hidden="true">→</span>
+        </a>
+      </article>
+
+      <div className="lifetime-copy">
+        <p className="lifetime-eyebrow">— NEO AI · LIFETIME ACCESS</p>
+        <h2 className="display-fade">Own it for<br />lifetime.</h2>
+        <p className="section-lead">
+          Pay ${priceUsd} once via NOWPayments crypto checkout and bring your own AI API keys — zero monthly subscriptions, zero free-trial limits.
+        </p>
+        <p className="muted" style={{ marginTop: 14 }}>
+          {SITE.paymentMethods} · Need manual help?{" "}
+          <a className="inline-link" href={SITE.telegramUrl} target="_blank" rel="noopener noreferrer">
+            {SITE.telegramHandle}
+          </a>
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function AboutBlock({ onNavigate }) {
+  return (
+    <section className="page-block">
+      <div className="hero-center">
+        <span className="kicker-pill">✦ ABOUT NEO AI</span>
+        <h1 className="display-hero">
+          We don&apos;t build<br />assistants.<br />
+          <span className="fade-span">We build experiences.</span>
+        </h1>
+        <p className="hero-sub">
+          NEO AI is a Sci-Fi AI Desktop Experience, built for those who grew up dreaming of an AI of their own and refused to settle for boring software.
+        </p>
+      </div>
+
+      <div className="story-block">
+        <span className="kicker-pill">✦ OUR STORY</span>
+        <p className="story-lead">
+          NEO AI started with one obsession:{" "}
+          <strong>why does the future we saw in movies still not exist on our screens?</strong>
+        </p>
+        <p className="story-body">
+          Every AI tool out there looks the same — plain chatbots, dull dashboards, zero soul. We wanted something different. Something that makes your PC feel like a sci-fi lab the moment it boots up.
+        </p>
+        <h2 className="story-end">So we built it.</h2>
+        <div className="story-actions">
+          <a className="btn-light" href="/checkout" onClick={(e) => onNavigate("/checkout", e)}>
+            Get Lifetime · ${SITE.priceUsd} →
+          </a>
+          <a className="btn-ghost" href="/download" onClick={(e) => onNavigate("/download", e)}>
+            Download for Windows
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DownloadView({ downloadInfo }) {
   const [os, setOs] = useState("windows");
   const [missingNotice, setMissingNotice] = useState(false);
 
@@ -55,102 +271,291 @@ function DownloadPage({ downloadInfo, onBack }) {
   const fileSize = downloadInfo.fileSize || SITE.fileSize || "199 MB";
 
   return (
-    <div className="dl-shell">
-      <div className="dl-top">
-        <a
-          className="dl-back"
-          href="/"
-          onClick={(e) => {
-            e.preventDefault();
-            onBack();
-          }}
-        >
-          ← Back to store
-        </a>
+    <main className="dl-card">
+      <div className="dl-logo-wrap">
+        <div className="dl-logo">
+          <NeoBrandLogo size={76} />
+        </div>
+        <span className="dl-badge dl-badge-float">
+          <i aria-hidden="true" /> NEO AI
+        </span>
       </div>
 
-      <main className="dl-card">
-        <div className="dl-logo-wrap">
-          <div className="dl-logo">
-            <Logo size={68} />
-          </div>
-          <span className="dl-badge dl-badge-float">
-            <i aria-hidden="true" /> NEO AI
-          </span>
-        </div>
+      <h1 className="dl-title">
+        Welcome to the
+        <br />
+        Experience
+      </h1>
+      <p className="dl-sub">
+        Your sci-fi companion is ready
+        <br />
+        for activation.
+      </p>
 
-        <h1>
-          Welcome to the
-          <br />
-          Experience
-        </h1>
-        <p className="dl-sub">
-          Your personal AI companion is ready
-          <br />
-          for activation.
-        </p>
+      <div className="dl-tabs" role="tablist" aria-label="Operating system">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={os === "windows"}
+          className={os === "windows" ? "active" : ""}
+          onClick={() => setOs("windows")}
+        >
+          WINDOWS
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={os === "macos"}
+          className={os === "macos" ? "active" : ""}
+          onClick={() => setOs("macos")}
+        >
+          MACOS <span className="soon">SOON</span>
+        </button>
+      </div>
 
-        <div className="dl-tabs" role="tablist" aria-label="Operating system">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={os === "windows"}
-            className={os === "windows" ? "active" : ""}
-            onClick={() => setOs("windows")}
-          >
-            WINDOWS
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={os === "macos"}
-            className={os === "macos" ? "active" : ""}
-            onClick={() => setOs("macos")}
-          >
-            MACOS <span className="soon">SOON</span>
-          </button>
-        </div>
-
-        {os === "windows" ? (
-          downloadUrl ? (
-            <a className="dl-cta" href={downloadUrl}>
-              <WindowsIcon />
-              <span>DOWNLOAD FOR WINDOWS</span>
-              <span aria-hidden="true">↓</span>
-            </a>
-          ) : (
-            <button
-              type="button"
-              className="dl-cta"
-              onClick={() => setMissingNotice(true)}
-            >
-              <WindowsIcon />
-              <span>DOWNLOAD FOR WINDOWS</span>
-              <span aria-hidden="true">↓</span>
-            </button>
-          )
+      {os === "windows" ? (
+        downloadUrl ? (
+          <a className="dl-cta" href={downloadUrl}>
+            <WindowsIcon />
+            <span>DOWNLOAD FOR WINDOWS</span>
+            <span aria-hidden="true">↓</span>
+          </a>
         ) : (
-          <div className="dl-cta off">MACOS BUILD COMING SOON</div>
-        )}
+          <button type="button" className="dl-cta" onClick={() => setMissingNotice(true)}>
+            <WindowsIcon />
+            <span>DOWNLOAD FOR WINDOWS</span>
+            <span aria-hidden="true">↓</span>
+          </button>
+        )
+      ) : (
+        <div className="dl-cta off">MACOS BUILD COMING SOON</div>
+      )}
 
-        {missingNotice && !downloadUrl && (
-          <p className="dl-note">
-            Installer link not set yet. Upload <code>NEO Setup {version}.exe</code> (for example to GitHub Releases) and set{" "}
-            <code>NEO_DOWNLOAD_URL</code> in Render or <code>downloadUrl</code> in <code>web/store/config.js</code>.
-          </p>
-        )}
-
-        <p className="dl-meta">
-          <span><i aria-hidden="true" /> {fileSize}</span>
-          <span><i aria-hidden="true" /> VERSION {version}</span>
-          <span><i aria-hidden="true" /> WIN 10/11 x64</span>
+      {missingNotice && !downloadUrl && (
+        <p className="dl-note">
+          Installer URL is not set yet. Upload <code>NEO.Setup.{version}.exe</code> and configure{" "}
+          <code>NEO_DOWNLOAD_URL</code>.
         </p>
-      </main>
-    </div>
+      )}
+
+      <p className="dl-meta">
+        <span><i aria-hidden="true" /> {fileSize}</span>
+        <span><i aria-hidden="true" /> VERSION {version}</span>
+        <span><i aria-hidden="true" /> WIN 10/11 x64</span>
+      </p>
+    </main>
   );
 }
 
-function CheckoutPage({ priceUsd, nowpaymentsEnabled, onBack, onOpenDownload }) {
+function BlogView() {
+  return (
+    <section className="page-block">
+      <div className="hero-center">
+        <span className="kicker-pill">▤ BLOG</span>
+        <h1 className="display-hero">
+          Field notes from <span className="fade-span">the</span>
+          <br />
+          <span className="fade-span">future of desktops.</span>
+        </h1>
+        <p className="hero-sub">
+          Honest guides and comparisons on AI companions, talking to your PC, and sci-fi desktops. Written by the team building NEO AI.
+        </p>
+      </div>
+
+      <div className="cards-grid">
+        {BLOG_POSTS.map((post) => (
+          <article key={post.title} className="glass-card">
+            <div className="card-meta-row">
+              <span className="card-tag">{post.tag}</span>
+              <span className="muted">{post.readTime}</span>
+            </div>
+            <h3>{post.title}</h3>
+            <p className="muted">{post.excerpt}</p>
+            <ul className="card-bullets">
+              {post.points.map((pt) => (
+                <li key={pt}>{pt}</li>
+              ))}
+            </ul>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function GuideView({ onNavigate }) {
+  return (
+    <section className="page-block">
+      <div className="hero-center">
+        <span className="kicker-pill">📖 USER GUIDE</span>
+        <h1 className="display-hero">
+          Up and running
+          <br />
+          <span className="fade-span">in five minutes.</span>
+        </h1>
+        <p className="hero-sub">
+          From download to your first voice command — everything you need to bring your desktop to life, explained step by step.
+        </p>
+      </div>
+
+      <div className="guide-layout">
+        <aside className="guide-nav" aria-label="Guide sections">
+          <p className="guide-nav-title">ON THIS PAGE</p>
+          {GUIDE_SECTIONS.map((sec, idx) => (
+            <a key={sec.id} href={`#${sec.id}`} className={idx === 0 ? "active" : ""}>
+              {sec.label}
+            </a>
+          ))}
+        </aside>
+
+        <div className="guide-content">
+          <section id="quick-start" className="guide-section">
+            <span className="kicker-pill">✦ QUICK START</span>
+            <h2>Four steps to NEO AI.</h2>
+            <p className="muted">No technical knowledge required. If you can install a game, you can install NEO AI.</p>
+
+            <div className="steps-grid">
+              <article className="glass-card">
+                <div className="step-head">
+                  <span className="step-ico">↓</span>
+                  <span className="step-num">STEP 1</span>
+                </div>
+                <h3>Download the installer</h3>
+                <p className="muted">
+                  Grab the latest NEO AI setup for Windows from the official download page.
+                </p>
+                <a className="card-link gold" href="/download" onClick={(e) => onNavigate("/download", e)}>
+                  Go to Downloads →
+                </a>
+              </article>
+
+              <article className="glass-card">
+                <div className="step-head">
+                  <span className="step-ico">✦</span>
+                  <span className="step-num">STEP 2</span>
+                </div>
+                <h3>Run the setup</h3>
+                <p className="muted">
+                  Double-click <code>NEO.Setup.{SITE.version}.exe</code> and follow the on-screen steps. Takes about two minutes.
+                </p>
+              </article>
+
+              <article id="activation" className="glass-card">
+                <div className="step-head">
+                  <span className="step-ico">🔑</span>
+                  <span className="step-num">STEP 3</span>
+                </div>
+                <h3>Sign in & Activate Lifetime</h3>
+                <p className="muted">
+                  Sign in with your Google account in NEO, then pay ${SITE.priceUsd} via NOWPayments or redeem a key from our team.
+                </p>
+                <a className="card-link gold" href="/checkout" onClick={(e) => onNavigate("/checkout", e)}>
+                  Buy Lifetime ($40) →
+                </a>
+              </article>
+
+              <article id="commands" className="glass-card">
+                <div className="step-head">
+                  <span className="step-ico">🎙</span>
+                  <span className="step-num">STEP 4</span>
+                </div>
+                <h3>Start talking to NEO</h3>
+                <p className="muted">
+                  Add your AI API key inside Settings, connect your phone remote if desired, and speak your first command.
+                </p>
+              </article>
+            </div>
+          </section>
+
+          <section id="requirements" className="guide-card-row">
+            <article className="glass-card">
+              <h3>System Requirements</h3>
+              <p className="muted">Windows 10 or Windows 11 (64-bit), working microphone, 4 GB RAM minimum, and internet access for voice/API calls.</p>
+            </article>
+            <article id="installation" className="glass-card">
+              <h3>Windows SmartScreen Notice</h3>
+              <p className="muted">If Windows Defender SmartScreen appears on first launch, click <strong>More info → Run anyway</strong> to run the installer.</p>
+            </article>
+          </section>
+
+          <section id="troubleshooting" className="guide-card-row">
+            <article className="glass-card">
+              <h3>Troubleshooting & Device Moves</h3>
+              <p className="muted">Need to switch PCs? Use <strong>Deactivate this PC</strong> in NEO Settings or the Activation screen to free one of your 3 Lifetime PC slots.</p>
+            </article>
+            <article id="get-help" className="glass-card">
+              <h3>Get Help</h3>
+              <p className="muted">Need help installing or activating? Contact us directly on Telegram anytime.</p>
+              <a className="card-link" href={SITE.telegramUrl} target="_blank" rel="noopener noreferrer">
+                Message {SITE.telegramHandle} ↗
+              </a>
+            </article>
+          </section>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ContactView() {
+  return (
+    <section className="page-block">
+      <div className="hero-center">
+        <span className="kicker-pill">🎧 CONTACT</span>
+        <h1 className="display-hero">
+          Talk to a human.
+          <br />
+          <span className="fade-span">Not a ticket system.</span>
+        </h1>
+        <p className="hero-sub">
+          Support is part of the product. Whichever channel you pick, you&apos;ll be talking directly to the people who build NEO AI.
+        </p>
+      </div>
+
+      <div className="cards-grid">
+        <article className="glass-card contact-card">
+          <span className="contact-ico blue">
+            <TelegramIcon size={18} />
+          </span>
+          <h3>Telegram Channel</h3>
+          <p className="muted">
+            Sales questions, setup help, updates, and direct chat — real human support on Telegram.
+          </p>
+          <a className="contact-link" href={SITE.telegramUrl} target="_blank" rel="noopener noreferrer">
+            {SITE.telegramHandle} ↗
+          </a>
+          <span className="contact-foot">DIRECT TELEGRAM: T.ME/MR_DEVIL_1999</span>
+        </article>
+
+        <article className="glass-card contact-card">
+          <span className="contact-ico green">✓</span>
+          <h3>Payment Confirmation</h3>
+          <p className="muted">
+            Paid via NOWPayments ($40) or requesting a manual key? Send your order ID / screenshot and Google account email.
+          </p>
+          <a className="contact-link" href={SITE.telegramUrl} target="_blank" rel="noopener noreferrer">
+            Send your screenshot on Telegram ↗
+          </a>
+          <span className="contact-foot">INSTANT NOWPAYMENTS IPN OR MANUAL ADMIN ACTIVATION</span>
+        </article>
+
+        <article className="glass-card contact-card">
+          <span className="contact-ico gold">🎧</span>
+          <h3>Existing Customers</h3>
+          <p className="muted">
+            Already own NEO AI? Reach out with your Google email for activation help, PC slot resets, or updates.
+          </p>
+          <a className="contact-link" href={SITE.telegramUrl} target="_blank" rel="noopener noreferrer">
+            Get support on Telegram ↗
+          </a>
+          <span className="contact-foot">HELP WITH YOUR ACCESS AND ACCOUNT</span>
+        </article>
+      </div>
+    </section>
+  );
+}
+
+function CheckoutView({ priceUsd, nowpaymentsEnabled, onNavigate }) {
   const params = new URLSearchParams(window.location.search);
   const initialOrderId = params.get("order_id") || "";
   const [email, setEmail] = useState("");
@@ -210,144 +615,133 @@ function CheckoutPage({ priceUsd, nowpaymentsEnabled, onBack, onOpenDownload }) 
   };
 
   return (
-    <div className="dl-shell">
-      <div className="dl-top">
-        <a
-          className="dl-back"
-          href="/"
-          onClick={(e) => {
-            e.preventDefault();
-            onBack();
-          }}
-        >
-          ← Back to store
-        </a>
-        <span className="dl-badge">
-          <i aria-hidden="true" /> NOWPAYMENTS
-        </span>
-      </div>
-
-      <main className="pay-shell">
-        {initialOrderId ? (
-          <div className="pay-card">
-            <div className="pay-header">
-              <div>
-                <p className="pay-kicker">ORDER STATUS</p>
-                <h1>{orderStatus?.granted ? "Lifetime Activated" : "Confirming Crypto Payment"}</h1>
-                <p className="muted">Order ID: <code>{initialOrderId}</code></p>
-              </div>
-              <div className="pay-plan-pill">
-                <span>SELECTED PLAN</span>
-                <strong>NEO AI Lifetime · ${orderStatus?.amountUsd || priceUsd}</strong>
-              </div>
+    <main className="pay-shell">
+      {initialOrderId ? (
+        <div className="pay-card">
+          <div className="pay-header">
+            <div>
+              <p className="pay-kicker">ORDER STATUS</p>
+              <h1>{orderStatus?.granted ? "Lifetime Activated" : "Confirming Crypto Payment"}</h1>
+              <p className="muted">Order ID: <code>{initialOrderId}</code></p>
             </div>
-
-            {orderStatus?.granted ? (
-              <div className="pay-success-box">
-                <h3>Your Lifetime License is Active!</h3>
-                <p>
-                  Open NEO AI on your Windows PC, sign in with Google, and click{" "}
-                  <strong>Activate Existing Plan on This Device</strong>.
-                </p>
-                <div className="actions" style={{ marginTop: 18 }}>
-                  <button type="button" className="dl-cta" onClick={onOpenDownload}>
-                    <WindowsIcon />
-                    <span>DOWNLOAD NEO FOR WINDOWS</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="pay-panel">
-                <p>
-                  Current status: <strong>{orderStatus?.rawStatus || orderStatus?.status || "waiting"}</strong>.
-                  This page checks automatically every 4 seconds once blockchain confirmations finish.
-                </p>
-              </div>
-            )}
+            <div className="pay-plan-pill">
+              <span>SELECTED PLAN</span>
+              <strong>NEO AI Lifetime · ${orderStatus?.amountUsd || priceUsd}</strong>
+            </div>
           </div>
-        ) : (
-          <form className="pay-card" onSubmit={submitCheckout}>
-            <div className="pay-header">
-              <div>
-                <p className="pay-kicker">PAYMENT METHOD</p>
-                <h1>Complete your transaction</h1>
-                <p className="muted">Pay once in crypto via NOWPayments. Zero recurring charges.</p>
-              </div>
-              <div className="pay-plan-pill">
-                <span>SELECTED PLAN</span>
-                <strong>NEO AI Lifetime — One-time payment · ${priceUsd}</strong>
+
+          {orderStatus?.granted ? (
+            <div className="pay-success-box">
+              <h3>Your Lifetime License is Active!</h3>
+              <p>
+                Open NEO AI on your Windows PC, sign in with Google, and click{" "}
+                <strong>Activate Existing Plan on This Device</strong>.
+              </p>
+              <div style={{ marginTop: 18 }}>
+                <button
+                  type="button"
+                  className="dl-cta"
+                  onClick={(e) => onNavigate("/download", e)}
+                >
+                  <WindowsIcon />
+                  <span>DOWNLOAD NEO FOR WINDOWS</span>
+                </button>
               </div>
             </div>
-
-            <div className="pay-method-bar">
-              <div className="pay-method active">
-                <strong>NOWPayments Crypto</strong>
-                <span>USDT · BTC · ETH · BNB · SOL · 200+ coins</span>
-              </div>
+          ) : (
+            <div className="pay-panel">
+              <p>
+                Current status: <strong>{orderStatus?.rawStatus || orderStatus?.status || "waiting"}</strong>.
+                This page refreshes automatically every 4 seconds once confirmations complete.
+              </p>
             </div>
-
-            <div className="pay-grid">
-              <div className="pay-panel">
-                <span className="pay-tag">Instant activation</span>
-                <p className="muted">
-                  Your Lifetime access enables automatically on your Google account once NOWPayments confirms payment.
-                </p>
-                <label className="pay-label" htmlFor="checkout-email">
-                  ACCESS WILL BE ACTIVATED ON (GOOGLE EMAIL)
-                </label>
-                <input
-                  id="checkout-email"
-                  type="email"
-                  required
-                  className="pay-input"
-                  placeholder="your.email@gmail.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-                {nowpaymentsEnabled === false && (
-                  <p className="pay-warn">
-                    NOWPayments checkout is waiting for server API keys in Render environment variables.
-                  </p>
-                )}
-              </div>
-
-              <div className="pay-panel">
-                <p className="pay-kicker" style={{ marginBottom: 12 }}>HOW IT WORKS</p>
-                <ol className="pay-steps">
-                  <li>Enter the Google account email you use in NEO AI</li>
-                  <li>Pay ${priceUsd} securely on NOWPayments multi-coin checkout</li>
-                  <li>Your Lifetime license activates automatically on confirmation</li>
-                  <li>Open NEO on Windows and sign in — that&apos;s it</li>
-                </ol>
-              </div>
+          )}
+        </div>
+      ) : (
+        <form className="pay-card" onSubmit={submitCheckout}>
+          <div className="pay-header">
+            <div>
+              <p className="pay-kicker">PAYMENT METHOD</p>
+              <h1>Complete your secure transaction</h1>
+              <p className="muted">Pay ${priceUsd} once in crypto via NOWPayments. Zero recurring fees.</p>
             </div>
+            <div className="pay-plan-pill">
+              <span>SELECTED PLAN</span>
+              <strong>NEO AI Lifetime — One-time payment · ${priceUsd}</strong>
+            </div>
+          </div>
 
-            <label className="pay-agree">
+          <div className="pay-method-bar">
+            <div className="pay-method active">
+              <strong>NOWPayments Crypto</strong>
+              <span>USDT · BTC · ETH · BNB · SOL · 200+ coins</span>
+            </div>
+          </div>
+
+          <div className="pay-grid">
+            <div className="pay-panel">
+              <span className="pay-tag">Instant activation</span>
+              <p className="muted">
+                Your access enables automatically on your Google account as soon as NOWPayments confirms the transaction.
+              </p>
+              <label className="pay-label" htmlFor="checkout-email">
+                ACCESS WILL BE ACTIVATED ON (GOOGLE EMAIL)
+              </label>
               <input
-                type="checkbox"
-                checked={agreed}
-                onChange={(e) => setAgreed(e.target.checked)}
+                id="checkout-email"
+                type="email"
+                required
+                className="pay-input"
+                placeholder="your.email@gmail.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
               />
-              <span>
-                I understand NEO AI Lifetime (${priceUsd} one-time) unlocks the desktop app on up to 3 Windows PCs
-                and uses my own AI API keys.
-              </span>
-            </label>
-
-            {error && <p className="pay-error">{error}</p>}
-
-            <div className="pay-footer">
-              <span className="muted">
-                {SITE.supportEmail ? `Need help? ${SITE.supportEmail}` : "Protected by Ed25519 signed licenses"}
-              </span>
-              <button type="submit" className="pay-submit" disabled={submitting}>
-                {submitting ? "Starting NOWPayments..." : `Pay $${priceUsd} with NOWPayments →`}
-              </button>
+              {nowpaymentsEnabled === false && (
+                <p className="pay-warn">
+                  NOWPayments API keys are not set on Render yet. Message{" "}
+                  <a href={SITE.telegramUrl} target="_blank" rel="noopener noreferrer">{SITE.telegramHandle}</a> for manual activation.
+                </p>
+              )}
             </div>
-          </form>
-        )}
-      </main>
-    </div>
+
+            <div className="pay-panel">
+              <p className="pay-kicker" style={{ marginBottom: 12 }}>HOW IT WORKS</p>
+              <ol className="pay-steps">
+                <li>Enter the Google account email you use in NEO AI</li>
+                <li>Pay ${priceUsd} securely via NOWPayments crypto checkout</li>
+                <li>Your Lifetime license activates automatically on confirmation</li>
+                <li>Open NEO on Windows and sign in — that&apos;s it</li>
+              </ol>
+            </div>
+          </div>
+
+          <label className="pay-agree">
+            <input
+              type="checkbox"
+              checked={agreed}
+              onChange={(e) => setAgreed(e.target.checked)}
+            />
+            <span>
+              I understand NEO AI Lifetime (${priceUsd} one-time) unlocks the Windows desktop app on up to 3 PCs and uses my own AI API keys.
+            </span>
+          </label>
+
+          {error && <p className="pay-error">{error}</p>}
+
+          <div className="pay-footer">
+            <span className="muted">
+              Need help?{" "}
+              <a className="inline-link" href={SITE.telegramUrl} target="_blank" rel="noopener noreferrer">
+                Telegram {SITE.telegramHandle}
+              </a>
+            </span>
+            <button type="submit" className="pay-submit" disabled={submitting}>
+              {submitting ? "Starting NOWPayments..." : `Pay $${priceUsd} with NOWPayments →`}
+            </button>
+          </div>
+        </form>
+      )}
+    </main>
   );
 }
 
@@ -358,20 +752,22 @@ export default function Store() {
     maxDevices: 3,
   });
   const [downloadInfo, setDownloadInfo] = useState({ downloadUrl: "", version: "", fileSize: "" });
-  const [view, setView] = useState(() => {
-    if (isDownloadPath(window.location.pathname)) return "download";
-    if (isCheckoutPath(window.location.pathname)) return "checkout";
-    return "store";
-  });
+  const [page, setPage] = useState(() => pageFromPath(window.location.pathname));
 
   useEffect(() => {
-    const onPop = () => {
-      if (isDownloadPath(window.location.pathname)) setView("download");
-      else if (isCheckoutPath(window.location.pathname)) setView("checkout");
-      else setView("store");
-    };
+    const onPop = () => setPage(pageFromPath(window.location.pathname));
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  useEffect(() => {
+    let link = document.querySelector("link[rel~='icon']");
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = "icon";
+      document.head.appendChild(link);
+    }
+    link.href = neoLogo;
   }, []);
 
   useEffect(() => {
@@ -389,137 +785,121 @@ export default function Store() {
       .catch(() => {});
     fetch("/v1/download")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d?.ok && setDownloadInfo({
-        downloadUrl: d.downloadUrl || "",
-        version: d.version || "",
-        fileSize: d.fileSize || "",
-      }))
+      .then((d) => {
+        if (!d?.ok) return;
+        setDownloadInfo({
+          downloadUrl: d.downloadUrl || "",
+          version: d.version || "",
+          fileSize: d.fileSize || "",
+        });
+      })
       .catch(() => {});
   }, []);
 
-  const openDownload = (e) => {
+  const navigate = (path, e) => {
     if (e) e.preventDefault();
-    if (!isDownloadPath(window.location.pathname)) {
-      window.history.pushState(null, "", "/download");
+    if (window.location.pathname !== path) {
+      window.history.pushState(null, "", path);
     }
-    setView("download");
+    setPage(pageFromPath(path));
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
-
-  const openCheckout = (e) => {
-    if (e) e.preventDefault();
-    if (!isCheckoutPath(window.location.pathname)) {
-      window.history.pushState(null, "", "/checkout");
-    }
-    setView("checkout");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  const openStore = () => {
-    if (window.location.pathname !== "/") {
-      window.history.pushState(null, "", "/");
-    }
-    setView("store");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  if (view === "download") {
-    return <DownloadPage downloadInfo={downloadInfo} onBack={openStore} />;
-  }
-  if (view === "checkout") {
-    return (
-      <CheckoutPage
-        priceUsd={planConfig.lifetimePriceUsd}
-        nowpaymentsEnabled={planConfig.nowpaymentsEnabled}
-        onBack={openStore}
-        onOpenDownload={openDownload}
-      />
-    );
-  }
 
   const version = downloadInfo.version || SITE.version;
   const fileSize = downloadInfo.fileSize || SITE.fileSize;
-  const meta = [version && `Version ${version}`, fileSize, "Windows 10/11"].filter(Boolean).join(" · ");
 
   return (
-    <div className="wrap">
-      <header>
-        <a className="brand" href="#top"><Logo /> NEO AI</a>
-        <nav>
-          <a href="#features">Features</a>
-          <a href="#steps">How it works</a>
-          <a href="#faq">FAQ</a>
-          <a href="/download" onClick={openDownload}>Download</a>
-          <a className="btn solid" href="/checkout" onClick={openCheckout}>Buy Lifetime · ${planConfig.lifetimePriceUsd}</a>
-        </nav>
-      </header>
+    <div className="cosmos-shell">
+      <Navbar currentPage={page} onNavigate={navigate} />
 
-      <section className="hero" id="top">
-        <div>
-          <h1>Say it.<br /><span>NEO does it.</span></h1>
-          <p className="lead">A personal voice assistant for your Windows PC, with a companion screen on your phone.</p>
-          <div className="actions">
-            <a className="btn solid" href="/download" onClick={openDownload}>Get NEO for Windows</a>
-            <a className="btn" href="#pricing">Get Lifetime · ${planConfig.lifetimePriceUsd}</a>
+      <div className="wrap">
+        {page === "home" && (
+          <>
+            <section className="hero-split">
+              <div className="hero-left">
+                <span className="kicker-pill">✦ NEO AI · WINDOWS DESKTOP</span>
+                <h1 className="display-hero left">
+                  Say it.
+                  <br />
+                  <span className="fade-span">NEO does it.</span>
+                </h1>
+                <p className="hero-sub left">
+                  Your sci-fi AI desktop companion for Windows with live voice, automation, and a phone remote screen.
+                </p>
+                <div className="story-actions left">
+                  <a className="btn-light" href="/download" onClick={(e) => navigate("/download", e)}>
+                    Get NEO for Windows
+                  </a>
+                  <a className="btn-ghost" href="/checkout" onClick={(e) => navigate("/checkout", e)}>
+                    Get Lifetime · ${planConfig.lifetimePriceUsd} →
+                  </a>
+                </div>
+                <p className="muted" style={{ marginTop: 14 }}>
+                  Version {version} · {fileSize} · Windows 10/11 ·{" "}
+                  <a className="inline-link" href={SITE.telegramUrl} target="_blank" rel="noopener noreferrer">
+                    Telegram {SITE.telegramHandle}
+                  </a>
+                </p>
+              </div>
+              <div className="hero-logo-stage">
+                <div className="hero-logo-frame">
+                  <NeoBrandLogo size={180} />
+                </div>
+              </div>
+            </section>
+
+            <LifetimePricingSection
+              priceUsd={planConfig.lifetimePriceUsd}
+              maxDevices={planConfig.maxDevices}
+              onNavigate={navigate}
+            />
+
+            <section id="faq" className="faq-block">
+              <h2>Questions</h2>
+              {SITE.faq.map(([q, a]) => (
+                <details key={q}>
+                  <summary>{q}</summary>
+                  <p>{a}</p>
+                </details>
+              ))}
+            </section>
+          </>
+        )}
+
+        {page === "about" && <AboutBlock onNavigate={navigate} />}
+        {page === "pricing" && (
+          <LifetimePricingSection
+            priceUsd={planConfig.lifetimePriceUsd}
+            maxDevices={planConfig.maxDevices}
+            onNavigate={navigate}
+          />
+        )}
+        {page === "download" && <DownloadView downloadInfo={downloadInfo} />}
+        {page === "blog" && <BlogView />}
+        {page === "guide" && <GuideView onNavigate={navigate} />}
+        {page === "contact" && <ContactView />}
+        {page === "checkout" && (
+          <CheckoutView
+            priceUsd={planConfig.lifetimePriceUsd}
+            nowpaymentsEnabled={planConfig.nowpaymentsEnabled}
+            onNavigate={navigate}
+          />
+        )}
+
+        <footer className="store-footer">
+          <span>© NEO AI · Windows Desktop Companion</span>
+          <div className="footer-links">
+            <a href="/about" onClick={(e) => navigate("/about", e)}>About</a>
+            <a href="/pricing" onClick={(e) => navigate("/pricing", e)}>Pricing</a>
+            <a href="/download" onClick={(e) => navigate("/download", e)}>Download</a>
+            <a href="/guide" onClick={(e) => navigate("/guide", e)}>Guide</a>
+            <a href="/contact" onClick={(e) => navigate("/contact", e)}>Contact</a>
+            <a href={SITE.telegramUrl} target="_blank" rel="noopener noreferrer">
+              Telegram {SITE.telegramHandle} ↗
+            </a>
           </div>
-          <p className="muted">{meta}</p>
-        </div>
-        <div className="orb" aria-hidden="true">
-          <svg viewBox="0 0 400 400"><path d="M200 10L365 105V295L200 390L35 295V105Z" fill="#111a2e" stroke="#a78bfa" strokeWidth="4" /></svg>
-          <div className="bars">{[70, 120, 180, 120, 70].map((h, i) => <i key={i} style={{ height: h, animationDelay: `${i * 0.15}s` }} />)}</div>
-        </div>
-      </section>
-
-      <section id="features">
-        <h2>One assistant, two screens</h2>
-        <div className="grid">{FEATURES.map(([t, d]) => <article className="card" key={t}><h3>{t}</h3><p>{d}</p></article>)}</div>
-      </section>
-
-      <section id="steps">
-        <h2>Running in three steps</h2>
-        <div className="grid">{STEPS.map(([t, d]) => <article className="step" key={t}><h3>{t}</h3><p>{d}</p></article>)}</div>
-      </section>
-
-      <section id="pricing" className="lifetime-section">
-        <article className="lifetime-card">
-          <div className="lifetime-top">
-            <span className="lifetime-label">LIFETIME · NEO AI</span>
-            <span className="lifetime-badge">BEST VALUE</span>
-          </div>
-          <div className="lifetime-price-row">
-            <span className="lifetime-price">${planConfig.lifetimePriceUsd}</span>
-            <span className="muted">one-time</span>
-          </div>
-          <p className="lifetime-sub">∞ No monthly fee. Yours for life.</p>
-          <hr className="lifetime-div" />
-          <p className="lifetime-kicker">WHAT YOU GET</p>
-          <ul className="lifetime-list">
-            {LIFETIME_PERKS.map((perk) => (
-              <li key={perk}>{perk.replace("3 Windows PCs", `${planConfig.maxDevices} Windows PCs`)}</li>
-            ))}
-          </ul>
-          <a className="lifetime-cta" href="/checkout" onClick={openCheckout}>
-            <span>GET LIFETIME</span>
-            <span className="lifetime-arrow" aria-hidden="true">→</span>
-          </a>
-        </article>
-
-        <div className="lifetime-copy">
-          <p className="lifetime-kicker">NEO AI · LIFETIME ACCESS</p>
-          <h2>Own it for lifetime.</h2>
-          <p className="lead">
-            Pay ${planConfig.lifetimePriceUsd} once via NOWPayments crypto checkout and use your own AI API keys — no subscriptions, no trials, no limits from us.
-          </p>
-          {SITE.paymentMethods && <p className="muted">Accepted: {SITE.paymentMethods}</p>}
-        </div>
-      </section>
-
-      <section id="faq">
-        <h2>Questions</h2>
-        {SITE.faq.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
-      </section>
-
-      <footer className="muted">NEO AI{SITE.supportEmail && ` · ${SITE.supportEmail}`}</footer>
+        </footer>
+      </div>
     </div>
   );
 }

@@ -496,6 +496,11 @@ test("Public /v1/plans and /store route serve store page separately from admin d
     const checkoutHtml = await (await fetch(`${baseUrl}/checkout`)).text();
     assert.match(checkoutHtml, /<title>Store<\/title>/);
 
+    for (const storeRoute of ["/about", "/pricing", "/blog", "/guide", "/contact"]) {
+      const routeHtml = await (await fetch(`${baseUrl}${storeRoute}`)).text();
+      assert.match(routeHtml, /<title>Store<\/title>/, `Expected Store HTML at ${storeRoute}`);
+    }
+
     const dlPageHtml = await (await fetch(`${baseUrl}/download`)).text();
     assert.match(dlPageHtml, /<title>Store<\/title>/);
 
