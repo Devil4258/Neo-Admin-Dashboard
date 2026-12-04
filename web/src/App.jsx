@@ -81,7 +81,12 @@ export default function App() {
     try { localStorage.setItem("neo-admin-prefs", JSON.stringify(prefs)); } catch { /* storage unavailable */ }
   }, [prefs]);
 
-  useEffect(() => { if (location.hash.slice(1) !== tab) history.replaceState(null, "", `#${tab}`); }, [tab]);
+  useEffect(() => {
+    if (authState.status !== "ready") return;
+    if (location.pathname !== "/" || location.hash.slice(1) !== tab) {
+      history.replaceState(null, "", `/#${tab}`);
+    }
+  }, [authState.status, tab]);
 
   useEffect(() => {
     const onKey = (e) => {
