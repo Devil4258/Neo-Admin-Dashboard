@@ -117,7 +117,7 @@ function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters, 
     return hashed;
   }
 
-  function mintDesktopToken({ customer, subscription, deviceHash, deviceDigest }) {
+  function mintDesktopToken({ customer, authUser = null, subscription, deviceHash, deviceDigest }) {
     const plan = subscription.plans || {};
     const graceHours = Number(plan.offline_grace_hours ?? 168);
     const nowMs = Date.now();
@@ -134,6 +134,8 @@ function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters, 
       {
         iss: config.appOrigin || "neo-license-server",
         sub: customer.id,
+        auth_user_id: authUser?.id ? String(authUser.id) : null,
+        email: String(customer.email || authUser?.email || "").trim().toLowerCase() || null,
         device_hash: deviceHash,
         device_digest: deviceDigest,
         plan_code: subscription.plan_code,
@@ -486,6 +488,7 @@ function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters, 
 
         const issued = mintDesktopToken({
           customer: req.customer,
+          authUser: req.authUser,
           subscription: sub,
           deviceHash,
           deviceDigest: String(req.body?.device_digest || "").trim().toLowerCase(),
@@ -544,6 +547,7 @@ function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters, 
         }
         const issued = mintDesktopToken({
           customer: req.customer,
+          authUser: req.authUser,
           subscription: sub,
           deviceHash,
           deviceDigest: String(req.body?.device_digest || "").trim().toLowerCase(),
