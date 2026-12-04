@@ -32,8 +32,9 @@ function start() {
   });
 
   const { app } = createApp({ config, store, signingKeys });
-  app.listen(config.port, "127.0.0.1", () => {
-    console.log(`[admin-server] Listening on http://127.0.0.1:${config.port} (${config.nodeEnv})`);
+  const host = process.env.HOST || (config.isProd ? "0.0.0.0" : "127.0.0.1");
+  app.listen(config.port, host, () => {
+    console.log(`[admin-server] Listening on http://${host}:${config.port} (${config.nodeEnv})`);
   });
 }
 
