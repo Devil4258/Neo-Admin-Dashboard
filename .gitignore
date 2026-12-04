@@ -1,0 +1,18 @@
+# Local secrets & environment files
+.env
+.env.*
+!.env.example
+
+# Dependencies & build outputs
+node_modules/
+dist/
+web-dist/
+build/
+.next/
+out/
+
+# Logs, caches & OS junk
+logs/
+*.log
+.DS_Store
+Thumbs.db
