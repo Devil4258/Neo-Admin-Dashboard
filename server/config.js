@@ -67,6 +67,13 @@ function loadConfig(env = process.env) {
   const neoDownloadUrl = String(env.NEO_DOWNLOAD_URL || "").trim();
   const neoAppVersion = String(env.NEO_APP_VERSION || "").trim();
   const neoFileSize = String(env.NEO_FILE_SIZE || "").trim();
+  const nowpaymentsApiKey = String(env.NOWPAYMENTS_API_KEY || "").trim();
+  const nowpaymentsIpnSecret = String(env.NOWPAYMENTS_IPN_SECRET || "").trim();
+  const nowpaymentsApiBase = String(env.NOWPAYMENTS_API_BASE || "https://api.nowpayments.io/v1")
+    .trim()
+    .replace(/\/+$/, "");
+  const rawPrice = Number(env.LIFETIME_PRICE_USD);
+  const lifetimePriceUsd = Number.isFinite(rawPrice) && rawPrice > 0 ? Math.round(rawPrice * 100) / 100 : 40;
 
   return Object.freeze({
     port,
@@ -90,6 +97,10 @@ function loadConfig(env = process.env) {
     neoDownloadUrl,
     neoAppVersion,
     neoFileSize,
+    nowpaymentsApiKey,
+    nowpaymentsIpnSecret,
+    nowpaymentsApiBase,
+    lifetimePriceUsd,
   });
 }
 

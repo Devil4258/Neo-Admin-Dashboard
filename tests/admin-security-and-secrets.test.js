@@ -46,6 +46,8 @@ test("getPublicClientConfig and web/ sources never expose service-role or signin
     LICENSE_KEY_PEPPER: "key-pepper-secret",
     DEVICE_HASH_PEPPER: "device-pepper-secret",
     LICENSE_SIGNING_PRIVATE_KEY: "PRIVATE-KEY-MATERIAL",
+    NOWPAYMENTS_API_KEY: "NP-API-KEY-SECRET",
+    NOWPAYMENTS_IPN_SECRET: "NP-IPN-SECRET",
   });
 
   const pub = getPublicClientConfig(cfg);
@@ -57,6 +59,8 @@ test("getPublicClientConfig and web/ sources never expose service-role or signin
   assert.ok(!serialized.includes("key-pepper-secret"));
   assert.ok(!serialized.includes("device-pepper-secret"));
   assert.ok(!serialized.includes("PRIVATE-KEY-MATERIAL"));
+  assert.ok(!serialized.includes("NP-API-KEY-SECRET"));
+  assert.ok(!serialized.includes("NP-IPN-SECRET"));
 
   // Verify frontend source never references server-only env names
   const webFiles = [
@@ -69,7 +73,7 @@ test("getPublicClientConfig and web/ sources never expose service-role or signin
   ];
   for (const f of webFiles) {
     const src = fs.readFileSync(f, "utf8");
-    assert.doesNotMatch(src, /SUPABASE_SERVICE_ROLE_KEY|GOOGLE_CLIENT_SECRET|LICENSE_SIGNING_PRIVATE_KEY|LICENSE_KEY_PEPPER|DEVICE_HASH_PEPPER/);
+    assert.doesNotMatch(src, /SUPABASE_SERVICE_ROLE_KEY|GOOGLE_CLIENT_SECRET|LICENSE_SIGNING_PRIVATE_KEY|LICENSE_KEY_PEPPER|DEVICE_HASH_PEPPER|NOWPAYMENTS_API_KEY|NOWPAYMENTS_IPN_SECRET/);
   }
 
   const distAssetsDir = path.join(ROOT_DIR, "web-dist", "assets");
@@ -79,7 +83,7 @@ test("getPublicClientConfig and web/ sources never expose service-role or signin
       const bundle = fs.readFileSync(path.join(distAssetsDir, file), "utf8");
       assert.doesNotMatch(
         bundle,
-        /SUPABASE_SERVICE_ROLE_KEY|GOOGLE_CLIENT_SECRET|LICENSE_SIGNING_PRIVATE_KEY|LICENSE_KEY_PEPPER|DEVICE_HASH_PEPPER/,
+        /SUPABASE_SERVICE_ROLE_KEY|GOOGLE_CLIENT_SECRET|LICENSE_SIGNING_PRIVATE_KEY|LICENSE_KEY_PEPPER|DEVICE_HASH_PEPPER|NOWPAYMENTS_API_KEY|NOWPAYMENTS_IPN_SECRET/,
       );
     }
   }

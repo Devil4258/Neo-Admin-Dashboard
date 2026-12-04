@@ -13,7 +13,7 @@ const { createRateLimiter } = require("../server/rate-limit");
 const { generateEd25519KeyPair, verifyLicenseToken } = require("../server/crypto-license");
 const { createMemoryStore } = require("./helpers/memory-store");
 
-async function startTestServer(extraEnv = {}, limiterOverrides = {}) {
+async function startTestServer(extraEnv = {}, limiterOverrides = {}, { fetchImpl } = {}) {
   const kp = generateEd25519KeyPair();
   const config = loadConfig({
     NODE_ENV: "test",
@@ -24,6 +24,8 @@ async function startTestServer(extraEnv = {}, limiterOverrides = {}) {
     LICENSE_KEY_PEPPER: "test-key-pepper",
     DEVICE_HASH_PEPPER: "test-device-pepper",
     ADMIN_MFA_REQUIRED: "true",
+    NOWPAYMENTS_API_KEY: "test-np-key",
+    NOWPAYMENTS_IPN_SECRET: "test-np-ipn-secret",
     ...extraEnv,
   });
   const store = createMemoryStore();
@@ -33,6 +35,7 @@ async function startTestServer(extraEnv = {}, limiterOverrides = {}) {
     signingKeys: { kid: "test-v1", privateKeyPem: kp.privateKey, publicKeyPem: kp.publicKey },
     staticDir: null,
     rateLimitOverrides: limiterOverrides,
+    ...(fetchImpl ? { fetchImpl } : {}),
   });
 
   const server = http.createServer(app);
@@ -155,7 +158,7 @@ test("Admin RBAC, Google allowlist, mandatory AAL2 2FA, and audit trail", async 
   }
 });
 
-test("License key generation, redemption, 1-3 device limit, trial-once guard, revocation, and rate limit", async () => {
+test("License key generation, redemption, 1-3 device limit, trial-disabled guard, revocation, and rate limit", async () => {
   const srv = await startTestServer({}, {
     redeem: createRateLimiter({ windowMs: 60_000, max: 3, keyFn: (r) => r.authUser?.id || "anon" }),
   });
@@ -185,29 +188,31 @@ test("License key generation, redemption, 1-3 device limit, trial-once guard, re
     const dev1 = "1".repeat(64);
     const dev2 = "2".repeat(64);
     const dev3 = "3".repeat(64);
+    const dev4 = "4".repeat(64);
 
-    // 1. Customer 1 starts trial on dev1
+    // 1. Free trials are disabled
     const t1 = await srv.call("/v1/trial/start", {
       method: "POST",
       token: "tok-cust1",
       body: { device_digest: dev1 },
     });
-    assert.equal(t1.status, 201);
+    assert.equal(t1.status, 403);
+    assert.equal(t1.json.error, "trial_disabled");
 
-    // Second Google user on same dev1 cannot farm another trial
-    const t2 = await srv.call("/v1/trial/start", {
+    // Disabled plans (monthly/yearly/trial) cannot be issued as new key batches
+    const disabledGen = await srv.call("/api/admin/keys/batch", {
       method: "POST",
-      token: "tok-cust2",
-      body: { device_digest: dev1 },
+      token: "tok-admin",
+      body: { count: 1, plan_code: "monthly", max_devices: 2, reason: "Should reject monthly" },
     });
-    assert.equal(t2.status, 409);
-    assert.equal(t2.json.error, "device_trial_used");
+    assert.equal(disabledGen.status, 400);
+    assert.equal(disabledGen.json.error, "plan_disabled");
 
-    // 2. Super admin generates 1 two-device monthly key
+    // 2. Super admin generates 1 three-device lifetime key (with 2-device override to test limit)
     const gen = await srv.call("/api/admin/keys/batch", {
       method: "POST",
       token: "tok-admin",
-      body: { count: 1, plan_code: "monthly", max_devices: 2, batch_label: "launch", reason: "Initial customer batch" },
+      body: { count: 1, plan_code: "lifetime", max_devices: 2, batch_label: "launch", reason: "Initial customer batch" },
     });
     assert.equal(gen.status, 201);
     const issuedKey = gen.json.issuedPlaintext[0].key;
@@ -236,7 +241,7 @@ test("License key generation, redemption, 1-3 device limit, trial-once guard, re
     assert.equal(act1.status, 200);
     const ver = verifyLicenseToken(act1.json.token, { "test-v1": srv.publicKeyPem });
     assert.equal(ver.valid, true);
-    assert.equal(ver.payload.plan_code, "monthly");
+    assert.equal(ver.payload.plan_code, "lifetime");
     assert.equal(ver.payload.max_devices, 2);
 
     const act2 = await srv.call("/v1/devices/activate", {
@@ -276,7 +281,7 @@ test("License key generation, redemption, 1-3 device limit, trial-once guard, re
     assert.ok(audits.json.logs.some((l) => l.action === "license_key.revoke"));
 
     // 7. Verify /v1/* error responses include plain message strings & login_history telemetry
-    assert.ok(typeof t2.json.message === "string" && t2.json.message.length > 0);
+    assert.ok(typeof t1.json.message === "string" && t1.json.message.length > 0);
     assert.ok(typeof act3.json.message === "string" && act3.json.message.length > 0);
     assert.ok(typeof refAfterRevoke.json.message === "string" && refAfterRevoke.json.message.length > 0);
 
@@ -292,7 +297,7 @@ test("License key generation, redemption, 1-3 device limit, trial-once guard, re
     const deactMissing = await srv.call("/v1/devices/deactivate", {
       method: "POST",
       token: "tok-cust2",
-      body: { device_digest: dev3 },
+      body: { device_digest: dev4 },
     });
     assert.equal(deactMissing.status, 404);
     assert.ok(typeof deactMissing.json.message === "string" && deactMissing.json.message.length > 0);
@@ -316,7 +321,6 @@ test("License key generation, redemption, 1-3 device limit, trial-once guard, re
     const cust1Id = act1.json.device.customer_id;
     const custHistory = await srv.store.listLoginHistory({ subjectType: "customer" });
     assert.ok(custHistory.some((l) => l.outcome === "success" && l.subject_id === cust1Id));
-    assert.ok(custHistory.some((l) => l.outcome === "denied" && l.failure_reason === "device_trial_used"));
     assert.ok(custHistory.some((l) => l.outcome === "denied" && l.failure_reason === "invalid_key_syntax"));
     assert.ok(custHistory.some((l) => l.outcome === "denied" && l.failure_reason === "device_not_active"));
     assert.ok(custHistory.some((l) => l.outcome === "denied" && l.failure_reason === "subscription_expired_or_revoked"));
@@ -335,6 +339,116 @@ test("License key generation, redemption, 1-3 device limit, trial-once guard, re
       body: { key: "NEO-AAAA-BBBB-CCCC-DDDD" },
     });
     assert.equal(rl.status, 429);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("NOWPayments $40 Lifetime invoice creation, HMAC IPN verification, instant desktop unlock, and Admin override", async () => {
+  const crypto = require("node:crypto");
+  let lastNpBody = null;
+  const mockFetch = async (_url, opts) => {
+    lastNpBody = JSON.parse(opts.body);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ id: "inv-9988", invoice_url: "https://nowpayments.io/payment/?iid=9988" }),
+    };
+  };
+
+  const srv = await startTestServer({}, {}, { fetchImpl: mockFetch });
+  try {
+    srv.store._seedToken("tok-admin", {
+      id: "u-admin",
+      email: "owner@example.com",
+      emailVerified: true,
+      googleSub: "gsub-admin",
+      aal: "aal2",
+    });
+    srv.store._seedToken("tok-late-buyer", {
+      id: "u-late",
+      email: "crypto.buyer@gmail.com",
+      emailVerified: true,
+      googleSub: "gsub-late-buyer",
+      aal: "aal1",
+    });
+
+    // 1. Create $40 NOWPayments invoice
+    const createRes = await srv.call("/v1/payments/nowpayments/create", {
+      method: "POST",
+      body: { email: "crypto.buyer@gmail.com", agreed: true },
+    });
+    assert.equal(createRes.status, 201);
+    assert.equal(createRes.json.ok, true);
+    assert.equal(createRes.json.amountUsd, 40);
+    assert.equal(lastNpBody.price_amount, 40);
+    assert.equal(lastNpBody.price_currency, "usd");
+    const { orderId } = createRes.json;
+
+    // 2. Unsigned / forged IPN rejected
+    const badIpn = await fetch(`${srv.baseUrl}/v1/payments/nowpayments/ipn`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-nowpayments-sig": "0".repeat(128) },
+      body: JSON.stringify({ order_id: orderId, payment_status: "finished" }),
+    });
+    assert.equal(badIpn.status, 401);
+
+    // Sign helper (recursively sorted keys HMAC-SHA512)
+    const signIpn = (obj) => {
+      const sortObj = (v) =>
+        v && typeof v === "object" && !Array.isArray(v)
+          ? Object.keys(v).sort().reduce((a, k) => { a[k] = sortObj(v[k]); return a; }, {})
+          : Array.isArray(v) ? v.map(sortObj) : v;
+      return crypto.createHmac("sha512", "test-np-ipn-secret").update(JSON.stringify(sortObj(obj))).digest("hex");
+    };
+
+    // 3. Intermediate 'waiting' status does not grant license yet
+    const waitPayload = { payment_id: "np-1", order_id: orderId, payment_status: "waiting", price_amount: 40, price_currency: "usd", pay_currency: "usdttrc20" };
+    const waitIpn = await fetch(`${srv.baseUrl}/v1/payments/nowpayments/ipn`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-nowpayments-sig": signIpn(waitPayload) },
+      body: JSON.stringify(waitPayload),
+    });
+    assert.equal(waitIpn.status, 200);
+    const statusMid = await srv.call(`/v1/payments/status/${orderId}`);
+    assert.equal(statusMid.json.granted, false);
+    assert.equal(statusMid.json.status, "waiting");
+
+    // 4. Finished IPN grants Lifetime license immediately
+    const finPayload = { payment_id: "np-1", order_id: orderId, payment_status: "finished", price_amount: 40, price_currency: "usd", pay_currency: "usdttrc20" };
+    const finIpn = await fetch(`${srv.baseUrl}/v1/payments/nowpayments/ipn`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-nowpayments-sig": signIpn(finPayload) },
+      body: JSON.stringify(finPayload),
+    });
+    assert.equal(finIpn.status, 200);
+    const statusDone = await srv.call(`/v1/payments/status/${orderId}`);
+    assert.equal(statusDone.json.granted, true);
+    assert.equal(statusDone.json.status, "finished");
+
+    // 5. Buyer signs in with Google later and activates desktop device -> unlocks Lifetime automatically!
+    const act = await srv.call("/v1/devices/activate", {
+      method: "POST",
+      token: "tok-late-buyer",
+      body: { device_digest: "9".repeat(64), label: "Gaming PC", platform: "win32" },
+    });
+    assert.equal(act.status, 200);
+    assert.equal(act.json.plan_code, "lifetime");
+    assert.equal(act.json.max_devices, 3);
+
+    // 6. Admin Payments list & grant-by-email work cleanly
+    const listPay = await srv.call("/api/admin/payments", { token: "tok-admin" });
+    assert.equal(listPay.status, 200);
+    assert.equal(listPay.json.payments.length, 1);
+    assert.equal(listPay.json.payments[0].customer_email, "crypto.buyer@gmail.com");
+
+    const manualGrant = await srv.call("/api/admin/customers/grant-by-email", {
+      method: "POST",
+      token: "tok-admin",
+      body: { email: "vip.friend@gmail.com", max_devices: 3, reason: "Direct VIP activation" },
+    });
+    assert.equal(manualGrant.status, 200);
+    assert.equal(manualGrant.json.subscription.plan_code, "lifetime");
   } finally {
     await srv.close();
   }
@@ -373,10 +487,14 @@ test("Public /v1/plans and /store route serve store page separately from admin d
     assert.equal(plansRes.status, 200);
     const plansJson = await plansRes.json();
     assert.equal(plansJson.ok, true);
-    assert.ok(plansJson.plans.some((p) => p.code === "monthly"));
+    assert.equal(plansJson.lifetimePriceUsd, 40);
+    assert.deepEqual(plansJson.plans.map((p) => p.code), ["lifetime"]);
 
     const rootStoreHtml = await (await fetch(`${baseUrl}/`)).text();
     assert.match(rootStoreHtml, /<title>Store<\/title>/);
+
+    const checkoutHtml = await (await fetch(`${baseUrl}/checkout`)).text();
+    assert.match(checkoutHtml, /<title>Store<\/title>/);
 
     const dlPageHtml = await (await fetch(`${baseUrl}/download`)).text();
     assert.match(dlPageHtml, /<title>Store<\/title>/);

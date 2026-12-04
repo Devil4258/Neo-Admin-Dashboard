@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  LayoutDashboard, Users, Layers, Laptop, Key, History, FileText, Shield, LogOut, Search, PanelLeft, Rows3,
+  LayoutDashboard, Users, Layers, Laptop, Key, CreditCard, History, FileText, Shield, LogOut, Search, PanelLeft, Rows3,
 } from "lucide-react";
 import { apiRequest, getSupabaseClient, loadPublicConfig } from "./api";
 import { DeniedScreen, LoginScreen, MfaScreen, UnconfiguredScreen } from "./components/LoginAndMfa";
 import {
-  OverviewPage, UsersPage, PlansPage, DevicesPage, KeysPage, LoginsPage, AuditPage, TeamPage,
+  OverviewPage, UsersPage, PlansPage, DevicesPage, KeysPage, PaymentsPage, LoginsPage, AuditPage, TeamPage,
 } from "./components/AdminPages";
 import { WaveMark } from "./components/Charts";
 
@@ -17,6 +17,7 @@ const GROUPS = [
   ] },
   { label: "Customers", items: [
     { id: "users", label: "Customers", icon: Users },
+    { id: "payments", label: "Payments", icon: CreditCard },
     { id: "devices", label: "Devices", icon: Laptop },
     { id: "keys", label: "License keys", icon: Key },
     { id: "plans", label: "Plans", icon: Layers },
@@ -232,6 +233,7 @@ export default function App() {
 
         {tab === "overview" && <OverviewPage token={token} />}
         {tab === "users" && <UsersPage token={token} role={admin.role} />}
+        {tab === "payments" && <PaymentsPage token={token} role={admin.role} />}
         {tab === "plans" && <PlansPage token={token} role={admin.role} />}
         {tab === "devices" && <DevicesPage token={token} role={admin.role} />}
         {tab === "keys" && <KeysPage token={token} role={admin.role} />}

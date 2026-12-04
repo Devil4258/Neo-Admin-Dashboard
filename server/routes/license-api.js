@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("crypto");
 const express = require("express");
 const {
   hashDeviceDigest,
@@ -11,6 +12,7 @@ const {
 
 const FRIENDLY_ERRORS = {
   plans_unavailable: "Could not load subscription plans right now.",
+  trial_disabled: "Free trials have been discontinued. Purchase or redeem a Lifetime License.",
   trial_start_failed: "Could not start your free trial right now.",
   trial_already_used: "Your free trial has already been used on this account.",
   device_trial_used: "A free trial has already been claimed on this PC.",
@@ -31,13 +33,42 @@ const FRIENDLY_ERRORS = {
   subscription_expired_or_revoked: "Your subscription has expired or was revoked.",
   refresh_failed: "Could not refresh your license right now.",
   invalid_device_digest: "device_digest must be a 32-128 char lowercase hex digest (never send raw hardware serials).",
+  nowpayments_not_configured: "NOWPayments checkout is not configured on the server yet.",
+  nowpayments_error: "Could not create a NOWPayments checkout invoice right now.",
 };
 
+function sortObjectKeys(val) {
+  if (val === null || typeof val !== "object") return val;
+  if (Array.isArray(val)) return val.map(sortObjectKeys);
+  return Object.keys(val)
+    .sort()
+    .reduce((acc, k) => {
+      acc[k] = sortObjectKeys(val[k]);
+      return acc;
+    }, {});
+}
+
+function verifyNowPaymentsSig(payload, signatureHeader, ipnSecret) {
+  if (!signatureHeader || !ipnSecret) return false;
+  const sig = String(signatureHeader).trim().toLowerCase();
+  if (!/^[a-f0-9]{128}$/.test(sig)) return false;
+  const sorted = sortObjectKeys(payload || {});
+  const expected = crypto
+    .createHmac("sha512", ipnSecret)
+    .update(JSON.stringify(sorted))
+    .digest("hex");
+  return crypto.timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(sig, "hex"));
+}
+
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || "").trim()) && String(email).length <= 160;
+}
+
 /**
- * Desktop Activation & Licensing API consumed by NEO.exe in Step 2.
- * All secrets (SUPABASE_SERVICE_ROLE_KEY, peppers, Ed25519 private key) remain server-only.
+ * Desktop Activation & Licensing API consumed by NEO.exe in Step 2, plus NOWPayments checkout.
+ * All secrets (SUPABASE_SERVICE_ROLE_KEY, peppers, Ed25519 private key, NOWPayments keys) remain server-only.
  */
-function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters }) {
+function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters, fetchImpl = globalThis.fetch }) {
   const router = express.Router();
 
   function errorJson(res, status, error, extra = {}) {
@@ -118,10 +149,150 @@ function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters }
   router.get("/plans", async (_req, res) => {
     try {
       const all = await store.listPlans();
-      const active = all.filter((p) => p.is_active);
-      res.json({ ok: true, plans: active });
+      const active = all.filter((p) => p.is_active && p.code === "lifetime");
+      res.json({
+        ok: true,
+        plans: active,
+        lifetimePriceUsd: config.lifetimePriceUsd,
+        nowpaymentsEnabled: Boolean(config.nowpaymentsApiKey),
+      });
     } catch {
       errorJson(res, 500, "plans_unavailable");
+    }
+  });
+
+  router.post("/payments/nowpayments/create", limiters.activate, async (req, res) => {
+    try {
+      const email = String(req.body?.email || "").trim().toLowerCase();
+      const agreed = Boolean(req.body?.agreed);
+      if (!isValidEmail(email)) {
+        return res.status(400).json({ ok: false, error: "invalid_email", message: "Enter a valid Google email address." });
+      }
+      if (!agreed) {
+        return res.status(400).json({ ok: false, error: "terms_required", message: "Please confirm the terms checkbox first." });
+      }
+      if (!config.nowpaymentsApiKey) {
+        return errorJson(res, 503, "nowpayments_not_configured");
+      }
+
+      const orderId = `NEO-${crypto.randomBytes(12).toString("hex").toUpperCase()}`;
+      const amountUsd = Number(config.lifetimePriceUsd || 40);
+      await store.createPaymentOrder({
+        orderId,
+        customerEmail: email,
+        planCode: "lifetime",
+        amountUsd,
+        provider: "nowpayments",
+      });
+
+      const origin = config.appOrigin || `${req.protocol}://${req.get("host")}`;
+      const resp = await fetchImpl(`${config.nowpaymentsApiBase}/invoice`, {
+        method: "POST",
+        headers: {
+          "x-api-key": config.nowpaymentsApiKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          price_amount: amountUsd,
+          price_currency: "usd",
+          order_id: orderId,
+          order_description: "NEO AI Lifetime License (Up to 3 PCs)",
+          ipn_callback_url: `${origin}/v1/payments/nowpayments/ipn`,
+          success_url: `${origin}/checkout?order_id=${encodeURIComponent(orderId)}&status=success`,
+          cancel_url: `${origin}/checkout`,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.invoice_url) {
+        await store.updatePaymentOrder(orderId, { status: "failed", raw_status: String(data?.message || resp.status) });
+        return errorJson(res, 502, "nowpayments_error", { message: data?.message || undefined });
+      }
+
+      await store.updatePaymentOrder(orderId, {
+        provider_invoice_id: data.id ? String(data.id) : null,
+        invoice_url: String(data.invoice_url),
+      });
+
+      return res.status(201).json({
+        ok: true,
+        orderId,
+        invoiceUrl: String(data.invoice_url),
+        amountUsd,
+      });
+    } catch {
+      return errorJson(res, 500, "nowpayments_error");
+    }
+  });
+
+  router.post("/payments/nowpayments/ipn", async (req, res) => {
+    try {
+      if (!config.nowpaymentsIpnSecret) {
+        return res.status(503).json({ ok: false, error: "ipn_not_configured" });
+      }
+      const sigHeader = req.headers["x-nowpayments-sig"];
+      if (!verifyNowPaymentsSig(req.body, sigHeader, config.nowpaymentsIpnSecret)) {
+        return res.status(401).json({ ok: false, error: "invalid_signature" });
+      }
+
+      const orderId = String(req.body?.order_id || "").trim();
+      const order = await store.getPaymentOrderByOrderId(orderId);
+      if (!order) {
+        return res.status(404).json({ ok: false, error: "order_not_found" });
+      }
+
+      const rawStatus = String(req.body?.payment_status || "").trim().toLowerCase();
+      const payCurrency = req.body?.pay_currency ? String(req.body.pay_currency).trim().toLowerCase() : null;
+      const providerPaymentId = req.body?.payment_id ? String(req.body.payment_id).trim() : null;
+      const priceCurrency = String(req.body?.price_currency || "usd").trim().toLowerCase();
+      const priceAmount = Number(req.body?.price_amount ?? order.amount_usd);
+
+      if (priceCurrency !== "usd" || !Number.isFinite(priceAmount) || priceAmount + 0.01 < Number(order.amount_usd)) {
+        return res.status(400).json({ ok: false, error: "amount_mismatch" });
+      }
+
+      if (rawStatus === "finished") {
+        await store.markOrderPaidAndGrantLifetime(orderId, {
+          payCurrency,
+          providerPaymentId,
+          rawStatus,
+          source: "gateway",
+        });
+      } else if (rawStatus) {
+        await store.updatePaymentOrder(orderId, {
+          status: rawStatus,
+          raw_status: rawStatus,
+          ...(payCurrency ? { pay_currency: payCurrency } : {}),
+          ...(providerPaymentId ? { provider_payment_id: providerPaymentId } : {}),
+        });
+      }
+
+      return res.json({ ok: true });
+    } catch {
+      return res.status(500).json({ ok: false, error: "ipn_failed" });
+    }
+  });
+
+  router.get("/payments/status/:orderId", async (req, res) => {
+    try {
+      const orderId = String(req.params.orderId || "").trim();
+      if (!/^NEO-[A-Za-z0-9_-]{8,48}$/.test(orderId)) {
+        return res.status(400).json({ ok: false, error: "invalid_order_id" });
+      }
+      const order = await store.getPaymentOrderByOrderId(orderId);
+      if (!order) {
+        return res.status(404).json({ ok: false, error: "order_not_found" });
+      }
+      return res.json({
+        ok: true,
+        orderId: order.order_id,
+        status: order.status,
+        rawStatus: order.raw_status,
+        payCurrency: order.pay_currency,
+        amountUsd: Number(order.amount_usd),
+        granted: Boolean(order.license_granted_at),
+      });
+    } catch {
+      return res.status(500).json({ ok: false, error: "payment_status_failed" });
     }
   });
 
@@ -146,23 +317,7 @@ function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters }
   router.post(
     "/trial/start",
     limiters.activate,
-    authMw.attachVerifiedUser,
-    authMw.requireCustomer,
-    async (req, res) => {
-      try {
-        const deviceHash = parseDeviceHash(req, res);
-        if (!deviceHash) return;
-        const result = await store.startTrial({ customer: req.customer, deviceHash });
-        if (!result.ok) {
-          await logCustomerHistory(req, "denied", result.error);
-          return errorJson(res, result.status || 409, result.error);
-        }
-        await logCustomerHistory(req, "success");
-        return res.status(201).json({ ok: true, subscription: result.subscription });
-      } catch {
-        return errorJson(res, 500, "trial_start_failed");
-      }
-    },
+    (_req, res) => errorJson(res, 403, "trial_disabled"),
   );
 
   router.post(

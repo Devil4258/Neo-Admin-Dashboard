@@ -25,13 +25,56 @@ section{padding:64px 0}
 @media(prefers-reduced-motion:reduce){.bars i{animation:none}}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px}
 .card{background:#131c31;border:1px solid #27304a;border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:8px}
-.card.best{border:2px solid #a78bfa;background:#1c1a3d}
-.price{font-size:32px;margin:0}
 .step{border-top:2px solid #a78bfa;padding-top:18px}
 details{border-bottom:1px solid #27304a;padding:16px 0}summary{cursor:pointer;font-weight:600}
 footer{padding:40px 0}
 
-/* Download Page (/store/download) */
+/* Lifetime $40 Pricing Showcase */
+.lifetime-section{display:grid;grid-template-columns:minmax(300px,430px) 1fr;gap:48px;align-items:center}
+@media(max-width:860px){.lifetime-section{grid-template-columns:1fr}}
+.lifetime-card{background:#111726;border:1px solid rgba(167,139,250,.32);border-radius:20px;padding:28px;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.lifetime-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.lifetime-label,.lifetime-kicker{font:600 11px/1 ui-monospace,SFMono-Regular,monospace;letter-spacing:.12em;color:#94a3b8;margin:0}
+.lifetime-badge{padding:5px 10px;border-radius:999px;border:1px solid rgba(56,189,248,.4);background:rgba(56,189,248,.12);color:#7dd3fc;font:700 10px/1 ui-monospace,SFMono-Regular,monospace;letter-spacing:.08em}
+.lifetime-price-row{display:flex;align-items:baseline;gap:10px}
+.lifetime-price{font:700 54px/1 "Space Grotesk",system-ui,sans-serif;color:#fff}
+.lifetime-sub{margin:10px 0 0;color:#cbd5e1;font-size:14px}
+.lifetime-div{border:0;border-top:1px solid rgba(255,255,255,.08);margin:20px 0}
+.lifetime-list{list-style:none;padding:0;margin:14px 0 24px;display:grid;gap:10px;font-size:14px;color:#e2e8f0}
+.lifetime-list li{position:relative;padding-left:24px}
+.lifetime-list li::before{content:"✓";position:absolute;left:0;top:0;color:#60a5fa;font-weight:700}
+.lifetime-cta{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-radius:12px;background:#3b82f6;color:#fff;font:700 13px/1 ui-monospace,SFMono-Regular,monospace;letter-spacing:.08em}
+.lifetime-cta:hover{background:#2563eb}
+.lifetime-arrow{width:30px;height:30px;border-radius:8px;background:#fff;color:#0f172a;display:grid;place-items:center;font-size:16px}
+
+/* NOWPayments Checkout (/checkout) */
+.pay-shell{margin:auto;max-width:860px;width:100%;padding:24px 0}
+.pay-card{background:#111726;border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:30px;box-shadow:0 24px 64px rgba(0,0,0,.55)}
+.pay-header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:22px}
+.pay-kicker{font:600 11px/1 ui-monospace,SFMono-Regular,monospace;letter-spacing:.12em;color:#a78bfa;margin:0 0 8px}
+.pay-header h1{font-size:clamp(26px,4vw,34px);margin:0 0 6px}
+.pay-plan-pill{padding:12px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.03);display:grid;gap:4px}
+.pay-plan-pill span{font:600 10px/1 ui-monospace,SFMono-Regular,monospace;letter-spacing:.1em;color:#94a3b8}
+.pay-method-bar{display:flex;gap:10px;margin-bottom:20px}
+.pay-method{flex:1;padding:14px 16px;border-radius:12px;border:1px solid #a78bfa;background:rgba(167,139,250,.1);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}
+.pay-method span{font-size:13px;color:#cbd5e1}
+.pay-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:18px;margin-bottom:18px}
+@media(max-width:740px){.pay-grid{grid-template-columns:1fr}}
+.pay-panel{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:18px}
+.pay-tag{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(34,197,94,.16);color:#4ade80;font:600 11px/1 ui-monospace,SFMono-Regular,monospace;margin-bottom:8px}
+.pay-label{display:block;font:600 10px/1 ui-monospace,SFMono-Regular,monospace;letter-spacing:.1em;color:#94a3b8;margin:14px 0 8px}
+.pay-input{width:100%;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:#070c17;color:#fff;font-size:14px}
+.pay-steps{margin:0;padding-left:18px;display:grid;gap:8px;color:#cbd5e1;font-size:14px}
+.pay-agree{display:flex;align-items:flex-start;gap:10px;font-size:13px;color:#cbd5e1;margin-bottom:16px;cursor:pointer}
+.pay-agree input{margin-top:4px}
+.pay-warn{margin:10px 0 0;font-size:12px;color:#fbbf24}
+.pay-error{margin:0 0 14px;padding:10px 14px;border-radius:10px;background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.4);color:#fca5a5;font-size:13px}
+.pay-success-box{padding:20px;border-radius:14px;background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.35)}
+.pay-footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08)}
+.pay-submit{padding:14px 24px;border-radius:999px;border:0;background:#fff;color:#05070b;font:700 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
+.pay-submit:disabled{opacity:.6;cursor:wait}
+
+/* Download Page (/download) */
 .dl-shell{min-height:100vh;background:radial-gradient(1px 1px at 18% 22%,rgba(255,255,255,.35),transparent),radial-gradient(1px 1px at 82% 18%,rgba(255,255,255,.3),transparent),radial-gradient(1px 1px at 26% 74%,rgba(255,255,255,.25),transparent),radial-gradient(1px 1px at 76% 68%,rgba(255,255,255,.3),transparent),radial-gradient(circle at 50% 26%,rgba(167,139,250,.11),transparent 52%),#04060a;color:#f8fafc;display:flex;flex-direction:column;padding:24px}
 .dl-top{max-width:960px;width:100%;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .dl-back{font-size:13px;color:#94a3b8;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.1)}

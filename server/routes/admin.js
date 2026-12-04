@@ -167,6 +167,12 @@ function createAdminRouter({ config, store, authMw, adminLimiter }) {
         : null;
       const reason = parseReason(req.body);
       if (!planCode) return res.status(400).json({ ok: false, error: "plan_code_required" });
+      const activePlans = await store.listPlans();
+      const targetPlan = activePlans.find((p) => p.code === planCode);
+      if (!targetPlan) return res.status(400).json({ ok: false, error: "unknown_plan" });
+      if (!targetPlan.is_active) {
+        return res.status(400).json({ ok: false, error: "plan_disabled", message: `Plan '${planCode}' is disabled.` });
+      }
       if (maxDevicesOverride !== null && (maxDevicesOverride < 1 || maxDevicesOverride > 3)) {
         return res.status(400).json({ ok: false, error: "invalid_max_devices" });
       }
@@ -326,6 +332,11 @@ function createAdminRouter({ config, store, authMw, adminLimiter }) {
         return res.status(400).json({ ok: false, error: "invalid_count", message: `Count must be 1..${MAX_KEY_BATCH}.` });
       }
       if (!planCode) return res.status(400).json({ ok: false, error: "plan_code_required" });
+      const allPlans = await store.listPlans();
+      const targetPlan = allPlans.find((p) => p.code === planCode);
+      if (!targetPlan || !targetPlan.is_active) {
+        return res.status(400).json({ ok: false, error: "plan_disabled", message: `Plan '${planCode}' is disabled.` });
+      }
       if (!Number.isInteger(maxDevices) || maxDevices < 1 || maxDevices > 3) {
         return res.status(400).json({ ok: false, error: "invalid_max_devices" });
       }
@@ -396,6 +407,91 @@ function createAdminRouter({ config, store, authMw, adminLimiter }) {
       res.json({ ok: true, key: resKey.after });
     } catch (err) {
       res.status(err.status || 500).json({ ok: false, error: err.message || "key_revoke_failed" });
+    }
+  });
+
+  // ── Customers / Users: Grant Lifetime directly by email ───────────────────
+  router.post("/customers/grant-by-email", operator, async (req, res) => {
+    try {
+      const email = String(req.body?.email || "").trim().toLowerCase();
+      const maxDevicesOverride = req.body?.max_devices !== undefined && req.body?.max_devices !== null && req.body?.max_devices !== ""
+        ? Number(req.body.max_devices)
+        : null;
+      const reason = parseReason(req.body);
+      if (!email || !email.includes("@")) {
+        return res.status(400).json({ ok: false, error: "invalid_email" });
+      }
+      if (maxDevicesOverride !== null && (maxDevicesOverride < 1 || maxDevicesOverride > 3)) {
+        return res.status(400).json({ ok: false, error: "invalid_max_devices" });
+      }
+      if (!reason) {
+        return res.status(400).json({ ok: false, error: "reason_required", message: "Provide a reason (3-300 chars)." });
+      }
+      const customer = await store.upsertCustomerByEmail(email);
+      const result = await store.grantPlan(customer.id, {
+        planCode: "lifetime",
+        maxDevicesOverride,
+        source: "admin_grant",
+      });
+      await store.recordAuditLog({
+        actor_admin_id: req.adminUser.id,
+        actor_email: req.adminUser.email,
+        actor_role: req.adminUser.role,
+        action: "customer.grant_lifetime_by_email",
+        target_type: "customer",
+        target_id: customer.id,
+        reason,
+        before_state: result.before,
+        after_state: { email, subscription: result.after },
+        ip_prefix: req.clientIpPrefix,
+      });
+      res.json({ ok: true, customer, subscription: result.after });
+    } catch (err) {
+      res.status(err.status || 500).json({ ok: false, error: err.message || "grant_email_failed" });
+    }
+  });
+
+  // ── Store Payments (NOWPayments & Manual Activation) ───────────────────────
+  router.get("/payments", readOnly, async (_req, res) => {
+    try {
+      const payments = await store.listPaymentOrders({ limit: 150 });
+      res.json({ ok: true, payments });
+    } catch {
+      res.status(500).json({ ok: false, error: "payments_list_failed" });
+    }
+  });
+
+  router.post("/payments/:orderId/grant-lifetime", operator, async (req, res) => {
+    try {
+      const reason = parseReason(req.body);
+      if (!reason) {
+        return res.status(400).json({ ok: false, error: "reason_required", message: "Provide a reason (3-300 chars)." });
+      }
+      const resGrant = await store.markOrderPaidAndGrantLifetime(req.params.orderId, {
+        rawStatus: "admin_approved",
+        source: "admin_grant",
+      });
+      if (!resGrant) {
+        return res.status(404).json({ ok: false, error: "order_not_found" });
+      }
+      await store.recordAuditLog({
+        actor_admin_id: req.adminUser.id,
+        actor_email: req.adminUser.email,
+        actor_role: req.adminUser.role,
+        action: "payment.grant_lifetime",
+        target_type: "payment_order",
+        target_id: req.params.orderId,
+        reason,
+        after_state: {
+          order_id: req.params.orderId,
+          customer_email: resGrant.order?.customer_email,
+          already_granted: Boolean(resGrant.alreadyGranted),
+        },
+        ip_prefix: req.clientIpPrefix,
+      });
+      res.json({ ok: true, ...resGrant });
+    } catch (err) {
+      res.status(err.status || 500).json({ ok: false, error: err.message || "payment_grant_failed" });
     }
   });
 

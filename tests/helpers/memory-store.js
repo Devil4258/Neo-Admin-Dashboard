@@ -7,16 +7,17 @@ function createMemoryStore() {
   const adminUsers = new Map();
   const adminInvites = new Map();
   const plans = new Map([
-    ["trial", { code: "trial", name: "Trial (7 Days)", billing_kind: "trial", duration_days: 7, max_devices: 1, offline_grace_hours: 24, features: { byok: true, cloud: false }, is_active: true }],
-    ["monthly", { code: "monthly", name: "Monthly", billing_kind: "recurring", duration_days: 30, max_devices: 2, offline_grace_hours: 168, features: { byok: true, cloud: false }, is_active: true }],
-    ["yearly", { code: "yearly", name: "Yearly", billing_kind: "recurring", duration_days: 365, max_devices: 3, offline_grace_hours: 168, features: { byok: true, cloud: false }, is_active: true }],
-    ["lifetime", { code: "lifetime", name: "Lifetime", billing_kind: "one_time", duration_days: null, max_devices: 3, offline_grace_hours: 336, features: { byok: true, cloud: false }, is_active: true }],
+    ["trial", { code: "trial", name: "Trial (7 Days)", billing_kind: "trial", duration_days: 7, max_devices: 1, offline_grace_hours: 24, features: { byok: true, cloud: false }, is_active: false }],
+    ["monthly", { code: "monthly", name: "Monthly", billing_kind: "recurring", duration_days: 30, max_devices: 2, offline_grace_hours: 168, features: { byok: true, cloud: false }, is_active: false }],
+    ["yearly", { code: "yearly", name: "Yearly", billing_kind: "recurring", duration_days: 365, max_devices: 3, offline_grace_hours: 168, features: { byok: true, cloud: false }, is_active: false }],
+    ["lifetime", { code: "lifetime", name: "Lifetime License", billing_kind: "one_time", duration_days: null, max_devices: 3, offline_grace_hours: 336, features: { byok: true, cloud: false }, is_active: true }],
   ]);
   const customers = new Map();
   const subscriptions = new Map();
   const devices = new Map();
   const trialClaims = new Set();
   const licenseKeys = new Map();
+  const paymentOrders = new Map();
   const loginHistory = [];
   const auditLogs = [];
 
@@ -158,7 +159,7 @@ function createMemoryStore() {
       customers.set(id, after);
       return { before, after };
     },
-    async grantPlan(customerId, { planCode, durationDays = null, maxDevicesOverride = null, source = "admin_grant" }) {
+    async grantPlan(customerId, { planCode, durationDays = null, maxDevicesOverride = null, source = "admin_grant", externalSubId = null }) {
       const customer = customers.get(customerId);
       if (!customer) throw Object.assign(new Error("Customer not found."), { status: 404 });
       const plan = plans.get(planCode);
@@ -179,6 +180,7 @@ function createMemoryStore() {
         plans: plan,
         status: plan.billing_kind === "trial" ? "trialing" : "active",
         source,
+        external_sub_id: externalSubId || null,
         max_devices_override: maxDevicesOverride,
         starts_at: new Date().toISOString(),
         current_period_end: days ? new Date(Date.now() + days * 86_400_000).toISOString() : null,
@@ -257,14 +259,43 @@ function createMemoryStore() {
       return auditLogs.filter((l) => !action || l.action === action);
     },
     async upsertCustomerFromAuth(authUser) {
+      const cleanEmail = String(authUser.email || "").trim().toLowerCase();
       for (const c of customers.values()) {
         if (c.external_auth_sub === authUser.googleSub) return c;
+      }
+      if (cleanEmail && authUser.emailVerified) {
+        for (const c of customers.values()) {
+          if (c.external_auth_sub === `email:${cleanEmail}`) {
+            c.external_auth_sub = authUser.googleSub;
+            c.display_name = authUser.displayName || c.display_name || "";
+            return c;
+          }
+        }
       }
       const c = {
         id: crypto.randomUUID(),
         external_auth_sub: authUser.googleSub,
-        email: authUser.email,
+        email: cleanEmail || authUser.email,
         display_name: authUser.displayName || "",
+        status: "active",
+        entitlement_version: 1,
+        trial_used_at: null,
+        created_at: new Date().toISOString(),
+      };
+      customers.set(c.id, c);
+      return c;
+    },
+    async upsertCustomerByEmail(email) {
+      const cleanEmail = String(email || "").trim().toLowerCase();
+      const matches = [...customers.values()].filter((c) => String(c.email || "").toLowerCase() === cleanEmail);
+      if (matches.length) {
+        return matches.find((c) => !String(c.external_auth_sub || "").startsWith("email:")) || matches[0];
+      }
+      const c = {
+        id: crypto.randomUUID(),
+        external_auth_sub: `email:${cleanEmail}`,
+        email: cleanEmail,
+        display_name: "",
         status: "active",
         entitlement_version: 1,
         trial_used_at: null,
@@ -350,6 +381,66 @@ function createMemoryStore() {
     },
     async findCustomerDevice(customerId, deviceHash) {
       return [...devices.values()].find((d) => d.customer_id === customerId && d.device_hash === deviceHash) || null;
+    },
+    async createPaymentOrder({ orderId, customerEmail, planCode = "lifetime", amountUsd, provider = "nowpayments" }) {
+      const rec = {
+        id: crypto.randomUUID(),
+        order_id: orderId,
+        customer_email: String(customerEmail || "").trim().toLowerCase(),
+        customer_id: null,
+        plan_code: planCode,
+        amount_usd: Number(amountUsd),
+        pay_currency: null,
+        provider,
+        provider_invoice_id: null,
+        provider_payment_id: null,
+        invoice_url: null,
+        status: "pending",
+        raw_status: null,
+        license_granted_at: null,
+        paid_at: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      paymentOrders.set(orderId, rec);
+      return rec;
+    },
+    async getPaymentOrderByOrderId(orderId) {
+      return paymentOrders.get(String(orderId || "").trim()) || null;
+    },
+    async updatePaymentOrder(orderId, patch) {
+      const rec = paymentOrders.get(orderId);
+      if (!rec) return null;
+      const next = { ...rec, ...patch, updated_at: new Date().toISOString() };
+      paymentOrders.set(orderId, next);
+      return next;
+    },
+    async listPaymentOrders({ limit = 100 } = {}) {
+      return [...paymentOrders.values()].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, limit);
+    },
+    async markOrderPaidAndGrantLifetime(orderId, { payCurrency = null, providerPaymentId = null, rawStatus = "finished", source = "gateway" } = {}) {
+      const order = paymentOrders.get(orderId);
+      if (!order) return null;
+      if (order.license_granted_at) {
+        return { alreadyGranted: true, order, subscription: null, customer: null };
+      }
+      const customer = await this.upsertCustomerByEmail(order.customer_email);
+      const { after: subscription } = await this.grantPlan(customer.id, {
+        planCode: order.plan_code || "lifetime",
+        source,
+        externalSubId: `${order.provider || "gateway"}:${order.order_id}`,
+      });
+      const now = new Date().toISOString();
+      const updatedOrder = await this.updatePaymentOrder(orderId, {
+        customer_id: customer.id,
+        status: "finished",
+        raw_status: rawStatus || "finished",
+        pay_currency: payCurrency || order.pay_currency,
+        provider_payment_id: providerPaymentId || order.provider_payment_id,
+        paid_at: order.paid_at || now,
+        license_granted_at: now,
+      });
+      return { alreadyGranted: false, order: updatedOrder, subscription, customer };
     },
   };
 }

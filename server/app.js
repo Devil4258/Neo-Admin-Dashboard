@@ -16,6 +16,7 @@ function createApp({
   signingKeys = createEphemeralSigningKeysIfDev(config),
   staticDir = path.join(__dirname, "..", "web-dist"),
   rateLimitOverrides = {},
+  fetchImpl,
 } = {}) {
   const app = express();
   app.disable("x-powered-by");
@@ -72,15 +73,16 @@ function createApp({
       authMw,
       signingKeys,
       limiters,
+      ...(fetchImpl ? { fetchImpl } : {}),
     }),
   );
 
-  // Serve built store page at / and /download, and Admin Dashboard at /admin and /auth/callback
+  // Serve built store/checkout pages at /, /checkout, /download and Admin Dashboard at /admin and /auth/callback
   if (staticDir && fs.existsSync(staticDir)) {
     app.use(express.static(staticDir, { index: false }));
     const adminIndex = path.join(staticDir, "index.html");
     const storeIndex = path.join(staticDir, "store", "index.html");
-    app.get(["/", "/download", "/download/*", "/store", "/store/*"], (_req, res, next) => {
+    app.get(["/", "/checkout", "/checkout/*", "/download", "/download/*", "/store", "/store/*"], (_req, res, next) => {
       if (!fs.existsSync(storeIndex)) return next();
       return res.sendFile(storeIndex);
     });

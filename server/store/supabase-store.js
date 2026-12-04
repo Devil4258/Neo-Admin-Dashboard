@@ -283,7 +283,7 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
     return { before, after };
   }
 
-  async function grantPlan(customerId, { planCode, durationDays = null, maxDevicesOverride = null, source = "admin_grant" }) {
+  async function grantPlan(customerId, { planCode, durationDays = null, maxDevicesOverride = null, source = "admin_grant", externalSubId = null }) {
     const { data: customer } = await db.from("customers").select("*").eq("id", customerId).maybeSingle();
     if (!customer) throw Object.assign(new Error("Customer not found."), { status: 404 });
     const { data: plan } = await db.from("plans").select("*").eq("code", planCode).maybeSingle();
@@ -316,6 +316,7 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
         plan_code: plan.code,
         status: plan.billing_kind === "trial" ? "trialing" : "active",
         source,
+        external_sub_id: externalSubId || null,
         max_devices_override: maxDevicesOverride,
         starts_at: new Date().toISOString(),
         current_period_end: periodEnd,
@@ -453,16 +454,17 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
 
   // ── Desktop Activation Helpers ────────────────────────────────────────────
   async function upsertCustomerFromAuth(authUser) {
+    const cleanEmail = String(authUser.email || "").trim().toLowerCase();
     const { data: existing } = await db
       .from("customers")
       .select("*")
       .eq("external_auth_sub", authUser.googleSub)
       .maybeSingle();
     if (existing) {
-      if (existing.email !== authUser.email) {
+      if (cleanEmail && existing.email !== cleanEmail) {
         const { data: updated } = await db
           .from("customers")
-          .update({ email: authUser.email, display_name: authUser.displayName || existing.display_name })
+          .update({ email: cleanEmail, display_name: authUser.displayName || existing.display_name })
           .eq("id", existing.id)
           .select("*")
           .single();
@@ -470,12 +472,62 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
       }
       return existing;
     }
+
+    // Link pre-purchase email customer (created by payment gateway before app sign-in)
+    if (cleanEmail && authUser.emailVerified) {
+      const { data: pending } = await db
+        .from("customers")
+        .select("*")
+        .eq("external_auth_sub", `email:${cleanEmail}`)
+        .maybeSingle();
+      if (pending) {
+        const { data: linked } = await db
+          .from("customers")
+          .update({
+            external_auth_sub: authUser.googleSub,
+            email: cleanEmail,
+            display_name: authUser.displayName || pending.display_name || "",
+          })
+          .eq("id", pending.id)
+          .select("*")
+          .single();
+        if (linked) return linked;
+      }
+    }
+
     const { data: created, error } = await db
       .from("customers")
       .insert({
         external_auth_sub: authUser.googleSub,
-        email: authUser.email,
+        email: cleanEmail || authUser.email,
         display_name: authUser.displayName || "",
+        status: "active",
+      })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return created;
+  }
+
+  async function upsertCustomerByEmail(email) {
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      throw Object.assign(new Error("Valid customer email required."), { status: 400 });
+    }
+    const { data: matches } = await db
+      .from("customers")
+      .select("*")
+      .ilike("email", cleanEmail)
+      .order("created_at", { ascending: true });
+    if (matches?.length) {
+      return matches.find((c) => !String(c.external_auth_sub || "").startsWith("email:")) || matches[0];
+    }
+    const { data: created, error } = await db
+      .from("customers")
+      .insert({
+        external_auth_sub: `email:${cleanEmail}`,
+        email: cleanEmail,
+        display_name: "",
         status: "active",
       })
       .select("*")
@@ -646,6 +698,88 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
     return data || null;
   }
 
+  // ── Store Payment Orders (NOWPayments & Admin Override) ───────────────────
+  async function createPaymentOrder({
+    orderId,
+    customerEmail,
+    planCode = "lifetime",
+    amountUsd,
+    provider = "nowpayments",
+  }) {
+    const cleanEmail = String(customerEmail || "").trim().toLowerCase();
+    const { data, error } = await db
+      .from("payment_orders")
+      .insert({
+        order_id: orderId,
+        customer_email: cleanEmail,
+        plan_code: planCode,
+        amount_usd: Number(amountUsd),
+        provider,
+        status: "pending",
+      })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  async function getPaymentOrderByOrderId(orderId) {
+    const { data } = await db
+      .from("payment_orders")
+      .select("*")
+      .eq("order_id", String(orderId || "").trim())
+      .maybeSingle();
+    return data || null;
+  }
+
+  async function updatePaymentOrder(orderId, patch) {
+    const { data, error } = await db
+      .from("payment_orders")
+      .update(patch)
+      .eq("order_id", orderId)
+      .select("*")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return data || null;
+  }
+
+  async function listPaymentOrders({ limit = 100 } = {}) {
+    const { data } = await db
+      .from("payment_orders")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    return data || [];
+  }
+
+  async function markOrderPaidAndGrantLifetime(orderId, { payCurrency = null, providerPaymentId = null, rawStatus = "finished", source = "gateway" } = {}) {
+    const order = await getPaymentOrderByOrderId(orderId);
+    if (!order) return null;
+    if (order.license_granted_at) {
+      return { alreadyGranted: true, order, subscription: null, customer: null };
+    }
+
+    const customer = await upsertCustomerByEmail(order.customer_email);
+    const { after: subscription } = await grantPlan(customer.id, {
+      planCode: order.plan_code || "lifetime",
+      source,
+      externalSubId: `${order.provider || "gateway"}:${order.order_id}`,
+    });
+
+    const now = new Date().toISOString();
+    const updatedOrder = await updatePaymentOrder(order.order_id, {
+      customer_id: customer.id,
+      status: "finished",
+      raw_status: rawStatus || "finished",
+      pay_currency: payCurrency || order.pay_currency,
+      provider_payment_id: providerPaymentId || order.provider_payment_id,
+      paid_at: order.paid_at || now,
+      license_granted_at: now,
+    });
+
+    return { alreadyGranted: false, order: updatedOrder || order, subscription, customer };
+  }
+
   return {
     verifyBearerToken,
     resolveAdminForUser,
@@ -670,12 +804,18 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
     listLoginHistory,
     listAuditLogs,
     upsertCustomerFromAuth,
+    upsertCustomerByEmail,
     getActiveEntitlement,
     startTrial,
     redeemLicenseKey,
     activateDevice,
     deactivateDevice,
     findCustomerDevice,
+    createPaymentOrder,
+    getPaymentOrderByOrderId,
+    updatePaymentOrder,
+    listPaymentOrders,
+    markOrderPaidAndGrantLifetime,
     maskEmail,
   };
 }

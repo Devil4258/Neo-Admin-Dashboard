@@ -14,9 +14,9 @@ function fmtDate(iso) {
 function StatusBadge({ status }) {
   const s = String(status || "").toLowerCase();
   const cls =
-    s === "active" || s === "success" || s === "trialing" || s === "unused"
+    s === "active" || s === "success" || s === "finished" || s === "unused"
       ? "badge-ok"
-      : s === "suspended" || s === "paused" || s === "revoked" || s === "redeemed"
+      : s === "suspended" || s === "paused" || s === "revoked" || s === "redeemed" || s === "pending" || s === "waiting" || s === "confirming"
         ? "badge-warn"
         : "badge-danger";
   return <span className={`badge ${cls}`}>{status}</span>;
@@ -170,8 +170,10 @@ export function UsersPage({ token, role }) {
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState(null);
   const [grantForm, setGrantForm] = useState(null);
+  const [emailGrant, setEmailGrant] = useState({ email: "", max_devices: 3, reason: "" });
   const [statusPrompt, setStatusPrompt] = useState(null);
   const [err, setErr] = useState("");
+  const [notice, setNotice] = useState("");
 
   const load = async () => {
     setErr("");
@@ -199,6 +201,65 @@ export function UsersPage({ token, role }) {
   return (
     <div>
       {err && <div className="alert">{err}</div>}
+      {notice && <div className="card" style={{ borderColor: "var(--ok)" }}>{notice}</div>}
+      {canEdit && (
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Activate Lifetime License by Google Email</h3>
+          <form
+            className="row"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setErr("");
+              setNotice("");
+              try {
+                await apiRequest("/api/admin/customers/grant-by-email", {
+                  token,
+                  method: "POST",
+                  body: {
+                    email: emailGrant.email,
+                    max_devices: Number(emailGrant.max_devices || 3),
+                    reason: emailGrant.reason,
+                  },
+                });
+                setNotice(`Lifetime license activated for ${emailGrant.email}.`);
+                setEmailGrant({ email: "", max_devices: 3, reason: "" });
+                await load();
+              } catch (e2) {
+                setErr(e2.message);
+              }
+            }}
+          >
+            <input
+              className="input"
+              type="email"
+              style={{ minWidth: 240 }}
+              placeholder="Customer Google email"
+              value={emailGrant.email}
+              onChange={(e) => setEmailGrant({ ...emailGrant, email: e.target.value })}
+              required
+            />
+            <input
+              className="input"
+              type="number"
+              min={1}
+              max={3}
+              style={{ width: 120 }}
+              placeholder="PCs (1-3)"
+              value={emailGrant.max_devices}
+              onChange={(e) => setEmailGrant({ ...emailGrant, max_devices: e.target.value })}
+            />
+            <input
+              className="input"
+              style={{ minWidth: 220 }}
+              placeholder="Audit reason (required)"
+              value={emailGrant.reason}
+              onChange={(e) => setEmailGrant({ ...emailGrant, reason: e.target.value })}
+              required
+            />
+            <button type="submit" className="btn btn-primary">Activate Lifetime</button>
+          </form>
+        </div>
+      )}
       <div className="card">
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 14 }}>
           <h3 style={{ margin: 0 }}>Customers</h3>
@@ -258,9 +319,9 @@ export function UsersPage({ token, role }) {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  onClick={() => setGrantForm({ userId: selected.customer.id, plan_code: "monthly", duration_days: "", max_devices: "", reason: "" })}
+                  onClick={() => setGrantForm({ userId: selected.customer.id, plan_code: "lifetime", duration_days: "", max_devices: "", reason: "" })}
                 >
-                  Grant / Extend Plan
+                  Grant Lifetime
                 </button>
                 {selected.customer.status === "active" ? (
                   <button
@@ -356,9 +417,6 @@ export function UsersPage({ token, role }) {
                   value={grantForm.plan_code}
                   onChange={(e) => setGrantForm({ ...grantForm, plan_code: e.target.value })}
                 >
-                  <option value="trial">trial</option>
-                  <option value="monthly">monthly</option>
-                  <option value="yearly">yearly</option>
                   <option value="lifetime">lifetime</option>
                 </select>
                 <input
@@ -432,7 +490,7 @@ export function PlansPage({ token, role }) {
             </tr>
           </thead>
           <tbody>
-            {plans.map((p) => (
+            {plans.filter((p) => p.code === "lifetime" || p.is_active).map((p) => (
               <tr key={p.code}>
                 <td className="mono">{p.code}</td>
                 <td>{p.name}</td>
@@ -637,8 +695,6 @@ export function KeysPage({ token, role }) {
           <form className="row" onSubmit={generate}>
             <input className="input" type="number" min={1} max={100} style={{ width: 90 }} value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} />
             <select className="select" value={form.plan_code} onChange={(e) => setForm({ ...form, plan_code: e.target.value })}>
-              <option value="monthly">monthly</option>
-              <option value="yearly">yearly</option>
               <option value="lifetime">lifetime</option>
             </select>
             <input className="input" type="number" min={1} max={3} style={{ width: 120 }} value={form.max_devices} onChange={(e) => setForm({ ...form, max_devices: e.target.value })} placeholder="Devices (1-3)" />
@@ -918,6 +974,99 @@ export function TeamPage({ token }) {
               body: { is_active: editPrompt.is_active, reason },
             });
             setEditPrompt(null);
+            load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export function PaymentsPage({ token, role }) {
+  const canEdit = role === "operator" || role === "super_admin";
+  const [payments, setPayments] = useState([]);
+  const [grantOrder, setGrantOrder] = useState(null);
+  const [err, setErr] = useState("");
+
+  const load = () => {
+    apiRequest("/api/admin/payments", { token })
+      .then((res) => setPayments(res.payments || []))
+      .catch((e) => setErr(e.message));
+  };
+
+  useEffect(() => {
+    load();
+  }, [token]);
+
+  return (
+    <div>
+      {err && <div className="alert">{err}</div>}
+      <div className="card">
+        <div className="row" style={{ justifyContent: "space-between", marginBottom: 14 }}>
+          <h3 style={{ margin: 0 }}>NOWPayments Orders ($40 Lifetime)</h3>
+          <button type="button" className="btn btn-sm" onClick={load}>Refresh</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Order ID</th>
+              <th>Customer Email</th>
+              <th>Amount</th>
+              <th>Coin</th>
+              <th>Status</th>
+              <th>Granted</th>
+              <th>Created</th>
+              {canEdit && <th>Action</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {payments.map((p) => (
+              <tr key={p.order_id}>
+                <td className="mono">{p.order_id}</td>
+                <td>{p.customer_email}</td>
+                <td>${p.amount_usd}</td>
+                <td className="mono">{p.pay_currency || "—"}</td>
+                <td><StatusBadge status={p.raw_status || p.status} /></td>
+                <td>{p.license_granted_at ? fmtDate(p.license_granted_at) : "Not yet"}</td>
+                <td>{fmtDate(p.created_at)}</td>
+                {canEdit && (
+                  <td>
+                    {!p.license_granted_at ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setGrantOrder(p.order_id)}
+                      >
+                        Activate Lifetime
+                      </button>
+                    ) : (
+                      <span className="muted">Activated</span>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+            {payments.length === 0 && (
+              <tr>
+                <td colSpan={canEdit ? 8 : 7} className="muted">No payment orders yet.</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {grantOrder && (
+        <ReasonModal
+          title={`Activate Lifetime for ${grantOrder}`}
+          confirmLabel="Activate Lifetime"
+          onCancel={() => setGrantOrder(null)}
+          onSubmit={async (reason) => {
+            await apiRequest(`/api/admin/payments/${grantOrder}/grant-lifetime`, {
+              token,
+              method: "POST",
+              body: { reason },
+            });
+            setGrantOrder(null);
             load();
           }}
         />
