@@ -64,6 +64,9 @@ function loadConfig(env = process.env) {
   const licenseSigningKid = String(env.LICENSE_SIGNING_KID || "neo-lic-v1").trim();
   const licenseSigningPrivateKey = normalizePem(env.LICENSE_SIGNING_PRIVATE_KEY);
   const licenseSigningPublicKey = normalizePem(env.LICENSE_SIGNING_PUBLIC_KEY);
+  const neoDownloadUrl = String(env.NEO_DOWNLOAD_URL || "").trim();
+  const neoAppVersion = String(env.NEO_APP_VERSION || "").trim();
+  const neoFileSize = String(env.NEO_FILE_SIZE || "").trim();
 
   return Object.freeze({
     port,
@@ -84,6 +87,9 @@ function loadConfig(env = process.env) {
     licenseSigningKid,
     licenseSigningPrivateKey,
     licenseSigningPublicKey,
+    neoDownloadUrl,
+    neoAppVersion,
+    neoFileSize,
   });
 }
 

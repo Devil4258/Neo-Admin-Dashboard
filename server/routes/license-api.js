@@ -125,6 +125,15 @@ function createLicenseApiRouter({ config, store, authMw, signingKeys, limiters }
     }
   });
 
+  router.get("/download", (_req, res) => {
+    res.json({
+      ok: true,
+      downloadUrl: config.neoDownloadUrl || "",
+      version: config.neoAppVersion || "",
+      fileSize: config.neoFileSize || "",
+    });
+  });
+
   router.get("/license/public-keys", (_req, res) => {
     res.json({
       ok: true,

@@ -354,6 +354,9 @@ test("Public /v1/plans and /store route serve store page separately from admin d
     SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key",
     LICENSE_KEY_PEPPER: "test-key-pepper",
     DEVICE_HASH_PEPPER: "test-device-pepper",
+    NEO_DOWNLOAD_URL: "https://example.com/NEO-Setup-1.0.0.exe",
+    NEO_APP_VERSION: "1.0.0",
+    NEO_FILE_SIZE: "199 MB",
   });
   const store = createMemoryStore();
   const { app } = createApp({
@@ -380,6 +383,15 @@ test("Public /v1/plans and /store route serve store page separately from admin d
 
     const storeSlashHtml = await (await fetch(`${baseUrl}/store/`)).text();
     assert.match(storeSlashHtml, /<title>Store<\/title>/);
+
+    const storeDlHtml = await (await fetch(`${baseUrl}/store/download`)).text();
+    assert.match(storeDlHtml, /<title>Store<\/title>/);
+
+    const dlInfo = await (await fetch(`${baseUrl}/v1/download`)).json();
+    assert.equal(dlInfo.ok, true);
+    assert.equal(dlInfo.downloadUrl, "https://example.com/NEO-Setup-1.0.0.exe");
+    assert.equal(dlInfo.version, "1.0.0");
+    assert.equal(dlInfo.fileSize, "199 MB");
 
     const cbHtml = await (await fetch(`${baseUrl}/auth/callback`)).text();
     assert.match(cbHtml, /<title>Admin<\/title>/);

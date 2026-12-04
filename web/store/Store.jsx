@@ -19,6 +19,10 @@ const STEPS = [
   ["3. Activate", "Install, redeem the key and say hello."],
 ];
 
+function isDownloadPath(pathname) {
+  return /^\/store\/download\/?$/.test(pathname || "");
+}
+
 function Logo({ size = 40 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 1024 1024" aria-hidden="true">
@@ -28,20 +32,163 @@ function Logo({ size = 40 }) {
   );
 }
 
+function WindowsIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M3 5.5L10.5 4.4V11.5H3V5.5ZM11.5 4.2L21 2.8V11.5H11.5V4.2ZM3 12.5H10.5V19.6L3 18.5V12.5ZM11.5 12.5H21V21.2L11.5 19.8V12.5Z" />
+    </svg>
+  );
+}
+
 function orderLink(plan) {
   if (!SITE.supportEmail) return null;
   return `mailto:${SITE.supportEmail}?subject=${encodeURIComponent(`NEO AI order: ${plan}`)}`;
 }
 
+function DownloadPage({ downloadInfo, onBack }) {
+  const [os, setOs] = useState("windows");
+  const [missingNotice, setMissingNotice] = useState(false);
+
+  const downloadUrl = downloadInfo.downloadUrl || SITE.downloadUrl || "";
+  const version = downloadInfo.version || SITE.version || "1.0.0";
+  const fileSize = downloadInfo.fileSize || SITE.fileSize || "199 MB";
+
+  return (
+    <div className="dl-shell">
+      <div className="dl-top">
+        <a
+          className="dl-back"
+          href="/store"
+          onClick={(e) => {
+            e.preventDefault();
+            onBack();
+          }}
+        >
+          ← Back to store
+        </a>
+        <span className="dl-badge">
+          <i aria-hidden="true" /> NEO DESKTOP
+        </span>
+      </div>
+
+      <main className="dl-card">
+        <div className="dl-logo">
+          <Logo size={68} />
+        </div>
+
+        <h1>
+          Welcome to the
+          <br />
+          Experience
+        </h1>
+        <p className="dl-sub">Your personal AI companion is ready for activation.</p>
+
+        <div className="dl-tabs" role="tablist" aria-label="Operating system">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={os === "windows"}
+            className={os === "windows" ? "active" : ""}
+            onClick={() => setOs("windows")}
+          >
+            WINDOWS
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={os === "macos"}
+            className={os === "macos" ? "active" : ""}
+            onClick={() => setOs("macos")}
+          >
+            MACOS <span className="soon">SOON</span>
+          </button>
+        </div>
+
+        {os === "windows" ? (
+          downloadUrl ? (
+            <a className="dl-cta" href={downloadUrl}>
+              <WindowsIcon />
+              <span>DOWNLOAD FOR WINDOWS</span>
+              <span aria-hidden="true">↓</span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="dl-cta"
+              onClick={() => setMissingNotice(true)}
+            >
+              <WindowsIcon />
+              <span>DOWNLOAD FOR WINDOWS</span>
+              <span aria-hidden="true">↓</span>
+            </button>
+          )
+        ) : (
+          <div className="dl-cta off">MACOS BUILD COMING SOON</div>
+        )}
+
+        {missingNotice && !downloadUrl && (
+          <p className="dl-note">
+            Installer link not set yet. Upload <code>NEO Setup {version}.exe</code> (for example to GitHub Releases) and set{" "}
+            <code>NEO_DOWNLOAD_URL</code> in Render or <code>downloadUrl</code> in <code>web/store/config.js</code>.
+          </p>
+        )}
+
+        <p className="dl-meta">
+          <span>• {fileSize}</span>
+          <span>• VERSION {version}</span>
+          <span>• WIN 10/11 x64</span>
+        </p>
+      </main>
+    </div>
+  );
+}
+
 export default function Store() {
   const [live, setLive] = useState(null);
+  const [downloadInfo, setDownloadInfo] = useState({ downloadUrl: "", version: "", fileSize: "" });
+  const [view, setView] = useState(() => (isDownloadPath(window.location.pathname) ? "download" : "store"));
+
+  useEffect(() => {
+    const onPop = () => setView(isDownloadPath(window.location.pathname) ? "download" : "store");
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   useEffect(() => {
     fetch("/v1/plans")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d?.ok && setLive(d.plans))
       .catch(() => {});
+    fetch("/v1/download")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.ok && setDownloadInfo({
+        downloadUrl: d.downloadUrl || "",
+        version: d.version || "",
+        fileSize: d.fileSize || "",
+      }))
+      .catch(() => {});
   }, []);
+
+  const openDownload = (e) => {
+    if (e) e.preventDefault();
+    if (!isDownloadPath(window.location.pathname)) {
+      window.history.pushState(null, "", "/store/download");
+    }
+    setView("download");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const openStore = () => {
+    if (window.location.pathname !== "/store") {
+      window.history.pushState(null, "", "/store");
+    }
+    setView("store");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  if (view === "download") {
+    return <DownloadPage downloadInfo={downloadInfo} onBack={openStore} />;
+  }
 
   // If the server answers, show only active plans with their real device limits.
   const plans = live
@@ -51,7 +198,9 @@ export default function Store() {
       })
     : PLANS;
 
-  const meta = [SITE.version && `Version ${SITE.version}`, SITE.fileSize, "Windows 10/11"].filter(Boolean).join(" · ");
+  const version = downloadInfo.version || SITE.version;
+  const fileSize = downloadInfo.fileSize || SITE.fileSize;
+  const meta = [version && `Version ${version}`, fileSize, "Windows 10/11"].filter(Boolean).join(" · ");
 
   return (
     <div className="wrap">
@@ -61,6 +210,7 @@ export default function Store() {
           <a href="#features">Features</a>
           <a href="#steps">How it works</a>
           <a href="#faq">FAQ</a>
+          <a href="/store/download" onClick={openDownload}>Download</a>
           <a className="btn solid" href="#pricing">Buy NEO</a>
         </nav>
       </header>
@@ -70,7 +220,7 @@ export default function Store() {
           <h1>Say it.<br /><span>NEO does it.</span></h1>
           <p className="lead">A personal voice assistant for your Windows PC, with a companion screen on your phone.</p>
           <div className="actions">
-            <a className="btn solid" href="#pricing">Get NEO for Windows</a>
+            <a className="btn solid" href="/store/download" onClick={openDownload}>Get NEO for Windows</a>
             <a className="btn" href="#steps">See how it works</a>
           </div>
           <p className="muted">{meta}</p>
