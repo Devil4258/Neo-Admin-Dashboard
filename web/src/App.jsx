@@ -164,7 +164,7 @@ export default function App() {
   }, []);
 
   const signOut = async () => {
-    await supabase?.auth.signOut();
+    await supabase?.auth.signOut({ scope: "local" }).catch(() => {});
     setSession(null);
     setAuthState({ status: "anonymous" });
   };

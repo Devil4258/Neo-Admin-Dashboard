@@ -657,6 +657,7 @@ function CheckoutView({
   authBusy,
   onGoogleLogin,
   onSignOut,
+  onRefreshToken,
   onNavigate,
 }) {
   const params = new URLSearchParams(window.location.search);
@@ -699,14 +700,30 @@ function CheckoutView({
     }
     setSubmitting(true);
     try {
-      const resp = await fetch("/v1/payments/nowpayments/create", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({ agreed }),
-      });
+      const attempt = async (accessToken) =>
+        fetch("/v1/payments/nowpayments/create", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({ agreed }),
+        });
+
+      let token = session.access_token;
+      let resp = await attempt(token);
+      if (resp.status === 401 && onRefreshToken) {
+        const refreshed = await onRefreshToken();
+        if (refreshed) {
+          token = refreshed;
+          resp = await attempt(token);
+        }
+      }
+      if (resp.status === 401) {
+        await onSignOut?.();
+        setError("Your Google session expired or was signed out elsewhere. Please click Continue with Google above to sign in again.");
+        return;
+      }
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data?.ok || !data?.invoiceUrl) {
         const msg = data?.message || "Could not start NOWPayments checkout right now.";
@@ -958,18 +975,54 @@ export default function Store() {
     return () => sub?.unsubscribe?.();
   }, []);
 
+  const refreshStoreToken = async () => {
+    if (!supabase) return "";
+    try {
+      const { data, error } = await supabase.auth.refreshSession();
+      if (!error && data?.session?.access_token) {
+        setSession(data.session);
+        return data.session.access_token;
+      }
+    } catch {
+      /* ignore refresh failure */
+    }
+    return "";
+  };
+
   useEffect(() => {
     if (!session?.access_token) {
       setEntitlement(null);
       return;
     }
-    fetch("/v1/account/entitlement", {
-      headers: { Authorization: `Bearer ${session.access_token}` },
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d?.ok && setEntitlement(d))
-      .catch(() => {});
-  }, [session?.access_token]);
+    let cancelled = false;
+    (async () => {
+      try {
+        let r = await fetch("/v1/account/entitlement", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        });
+        if (r.status === 401 && supabase) {
+          const fresh = await refreshStoreToken();
+          if (fresh) {
+            r = await fetch("/v1/account/entitlement", {
+              headers: { Authorization: `Bearer ${fresh}` },
+            });
+          } else if (!cancelled) {
+            await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+            setSession(null);
+            setEntitlement(null);
+            return;
+          }
+        }
+        const d = r.ok ? await r.json().catch(() => null) : null;
+        if (!cancelled && d?.ok) setEntitlement(d);
+      } catch {
+        /* ignore entitlement fetch error */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.access_token, supabase]);
 
   useEffect(() => {
     fetch("/v1/plans")
@@ -1027,7 +1080,7 @@ export default function Store() {
   };
 
   const handleSignOut = async () => {
-    await supabase?.auth.signOut();
+    await supabase?.auth.signOut({ scope: "local" }).catch(() => {});
     setSession(null);
     setEntitlement(null);
   };
@@ -1139,6 +1192,7 @@ export default function Store() {
             authBusy={authBusy}
             onGoogleLogin={handleGoogleLogin}
             onSignOut={handleSignOut}
+            onRefreshToken={refreshStoreToken}
             onNavigate={navigate}
           />
         )}

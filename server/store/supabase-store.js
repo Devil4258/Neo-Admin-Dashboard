@@ -28,7 +28,12 @@ function createSupabaseStore({ supabaseUrl, serviceRoleKey }) {
 
   async function verifyBearerToken(jwt) {
     const { data, error } = await db.auth.getUser(jwt);
-    if (error || !data?.user) return null;
+    if (error || !data?.user) {
+      if (error?.message) {
+        console.warn(`[auth] verifyBearerToken rejected: ${error.message}`);
+      }
+      return null;
+    }
     const user = data.user;
     const claims = decodeJwtClaims(jwt) || {};
     const googleIdentity = (user.identities || []).find((i) => i.provider === "google");
