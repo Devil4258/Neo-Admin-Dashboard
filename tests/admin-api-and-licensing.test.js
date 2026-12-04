@@ -2,7 +2,10 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
 
 const { loadConfig } = require("../server/config");
 const { createApp } = require("../server/app");
@@ -334,5 +337,54 @@ test("License key generation, redemption, 1-3 device limit, trial-once guard, re
     assert.equal(rl.status, 429);
   } finally {
     await srv.close();
+  }
+});
+
+test("Public /v1/plans and /store route serve store page separately from admin dashboard", async () => {
+  const tmpStatic = fs.mkdtempSync(path.join(os.tmpdir(), "neo-store-static-"));
+  fs.mkdirSync(path.join(tmpStatic, "store"), { recursive: true });
+  fs.writeFileSync(path.join(tmpStatic, "index.html"), "<html><title>Admin</title></html>");
+  fs.writeFileSync(path.join(tmpStatic, "store", "index.html"), "<html><title>Store</title></html>");
+
+  const kp = generateEd25519KeyPair();
+  const config = loadConfig({
+    NODE_ENV: "test",
+    SUPABASE_URL: "https://test-project.supabase.co",
+    SUPABASE_ANON_KEY: "test-anon-key",
+    SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key",
+    LICENSE_KEY_PEPPER: "test-key-pepper",
+    DEVICE_HASH_PEPPER: "test-device-pepper",
+  });
+  const store = createMemoryStore();
+  const { app } = createApp({
+    config,
+    store,
+    signingKeys: { kid: "test-v1", privateKeyPem: kp.privateKey, publicKeyPem: kp.publicKey },
+    staticDir: tmpStatic,
+  });
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const plansRes = await fetch(`${baseUrl}/v1/plans`);
+    assert.equal(plansRes.status, 200);
+    const plansJson = await plansRes.json();
+    assert.equal(plansJson.ok, true);
+    assert.ok(plansJson.plans.some((p) => p.code === "monthly"));
+
+    const adminHtml = await (await fetch(`${baseUrl}/`)).text();
+    assert.match(adminHtml, /<title>Admin<\/title>/);
+
+    const storeHtml = await (await fetch(`${baseUrl}/store`)).text();
+    assert.match(storeHtml, /<title>Store<\/title>/);
+
+    const storeSlashHtml = await (await fetch(`${baseUrl}/store/`)).text();
+    assert.match(storeSlashHtml, /<title>Store<\/title>/);
+
+    const cbHtml = await (await fetch(`${baseUrl}/auth/callback`)).text();
+    assert.match(cbHtml, /<title>Admin<\/title>/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpStatic, { recursive: true, force: true });
   }
 });

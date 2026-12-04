@@ -64,6 +64,8 @@ test("getPublicClientConfig and web/ sources never expose service-role or signin
     path.join(ROOT_DIR, "web", "src", "api.js"),
     path.join(ROOT_DIR, "web", "src", "components", "LoginAndMfa.jsx"),
     path.join(ROOT_DIR, "web", "src", "components", "AdminPages.jsx"),
+    path.join(ROOT_DIR, "web", "store", "Store.jsx"),
+    path.join(ROOT_DIR, "web", "store", "config.js"),
   ];
   for (const f of webFiles) {
     const src = fs.readFileSync(f, "utf8");

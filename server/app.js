@@ -75,9 +75,14 @@ function createApp({
     }),
   );
 
-  // Serve built React SPA when present (never expose server/ or .env)
+  // Serve built React SPA and store page when present (never expose server/ or .env)
   if (staticDir && fs.existsSync(staticDir)) {
     app.use(express.static(staticDir));
+    const storeIndex = path.join(staticDir, "store", "index.html");
+    app.get(["/store", "/store/*"], (_req, res, next) => {
+      if (!fs.existsSync(storeIndex)) return next();
+      return res.sendFile(storeIndex);
+    });
     app.get("*", (req, res, next) => {
       if (req.path.startsWith("/api/") || req.path.startsWith("/v1/")) return next();
       return res.sendFile(path.join(staticDir, "index.html"));
